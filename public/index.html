@@ -1,0 +1,420 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Figregator</title>
+  <link rel="stylesheet" href="/styles.css" />
+</head>
+<body>
+  <div class="app-shell">
+    <!-- Sidebar -->
+    <aside class="sidebar">
+      <div class="brand">
+        <div class="brand-icon" style="padding:0;overflow:hidden;">
+          <img src="/logo.png" alt="Figregator" style="width:100%;height:100%;object-fit:cover;display:block;" />
+        </div>
+        <div>
+          <div class="brand-title">Figregator</div>
+          <div class="brand-sub" id="totalFilesBadge">0 files</div>
+        </div>
+      </div>
+
+      <div class="sidebar-section">
+        <button class="nav-item active" id="navFilesBtn">
+          <svg class="nav-svg" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/>
+            <rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/>
+          </svg>
+          <span class="nav-text">All Files</span>
+          <span class="nav-count" id="allCount">0</span>
+        </button>
+
+        <button class="nav-item" id="navLocalBtn">
+          <svg class="nav-svg" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/>
+          </svg>
+          <span class="nav-text">Local .fig</span>
+          <span class="nav-count" id="localCount">0</span>
+        </button>
+      </div>
+
+      <div class="sidebar-section">
+        <div class="sidebar-header-row">
+          <span class="sidebar-label">Folders</span>
+          <button class="icon-btn" id="openCreateFolderBtn" title="New Folder">
+            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5">
+              <path d="M12 5v14M5 12h14"/>
+            </svg>
+          </button>
+        </div>
+        <div id="foldersList" class="folders-list"></div>
+      </div>
+
+      <div class="sidebar-section flex-grow">
+        <div class="sidebar-header-row">
+          <span class="sidebar-label">Accounts</span>
+          <button class="icon-btn" id="openAddAccountBtn" title="Add Figma Account">
+            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5">
+              <path d="M12 5v14M5 12h14"/>
+            </svg>
+          </button>
+        </div>
+        <div id="accountsList" class="accounts-list"></div>
+      </div>
+
+      <div class="sidebar-footer">
+        <button class="btn btn-primary full-width" id="sidebarAddAccountBtn">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2">
+            <path d="M12 5v14M5 12h14"/>
+          </svg>
+          Add Account
+        </button>
+        <button class="btn btn-ghost full-width" id="openLocalFoldersBtn">
+          Local .fig Folders
+        </button>
+        <button class="btn btn-ghost full-width" id="openOAuthSettingsBtn">
+          OAuth Settings
+        </button>
+        <button class="btn btn-ghost full-width" id="openAboutBtn">
+          About &amp; Updates
+        </button>
+      </div>
+    </aside>
+
+    <!-- Main Area -->
+    <main class="main-area">
+      <header class="topbar">
+        <div class="search-wrap">
+          <svg class="search-icon" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/>
+          </svg>
+          <input
+            type="text"
+            id="searchInput"
+            class="search-input"
+            placeholder="Search files, projects, teams, or accounts... (⌘K)"
+            autocomplete="off"
+          />
+          <button class="clear-search hidden" id="clearSearchBtn" title="Clear search">
+            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2">
+              <path d="M18 6 6 18M6 6l12 12"/>
+            </svg>
+          </button>
+        </div>
+
+        <div class="topbar-controls">
+          <select id="projectFilter" class="select-input">
+            <option value="all">All Projects</option>
+          </select>
+
+          <select id="sortSelect" class="select-input">
+            <option value="modified">Last Modified</option>
+            <option value="name">Name (A–Z)</option>
+          </select>
+
+          <div class="view-toggle" id="viewToggleGroup">
+            <button class="toggle-btn active" id="gridViewBtn" title="Grid View">
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                <rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/>
+                <rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/>
+              </svg>
+            </button>
+            <button class="toggle-btn" id="listViewBtn" title="List View">
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                <path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01"/>
+              </svg>
+            </button>
+          </div>
+
+          <button class="btn btn-primary" id="openQuickAddBtn">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2">
+              <path d="M12 5v14M5 12h14"/>
+            </svg>
+            Add Link
+          </button>
+
+          <button class="btn btn-secondary" id="syncAllBtn">
+            <svg id="syncIcon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <path d="M21 12a9 9 0 0 0-9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/>
+              <path d="M3 3v5h5"/>
+              <path d="M3 12a9 9 0 0 0 9 9 9.75 9.75 0 0 0 6.74-2.74L21 16"/>
+              <path d="M16 16h5v5"/>
+            </svg>
+            Sync All
+          </button>
+        </div>
+      </header>
+
+      <div id="statusBanner" class="status-banner hidden"></div>
+
+      <section class="content-scroll">
+        <div id="activeFilterBar" class="active-filter-bar hidden"></div>
+        <div id="emptyState" class="empty-state hidden"></div>
+        <div id="filesContainer" class="files-grid"></div>
+      </section>
+    </main>
+  </div>
+
+  <!-- Quick Add Link (Auto-Detect Account) Modal -->
+  <div class="modal-backdrop hidden" id="quickAddModal">
+    <div class="modal">
+      <div class="modal-header">
+        <h2>Add Project, Team, or File Link</h2>
+        <button class="icon-btn" data-close="quickAddModal">✕</button>
+      </div>
+      <p class="hint">
+        Paste any Figma <strong>Project</strong>, <strong>Team</strong>, or <strong>File/Draft</strong> URL(s).
+        Figregator will automatically detect which connected account owns each link and sync its files.
+      </p>
+      <form id="quickAddForm">
+        <textarea
+          id="quickAddInput"
+          class="text-input"
+          rows="4"
+          placeholder="https://www.figma.com/files/project/123456/...&#10;https://www.figma.com/files/team/789012/...&#10;https://www.figma.com/design/abcXYZ/..."
+          required
+        ></textarea>
+        <div id="quickAddResults" class="sources-list hidden" style="margin-top: 12px;"></div>
+        <div class="modal-actions">
+          <button type="button" class="btn btn-ghost" data-close="quickAddModal">Close</button>
+          <button type="submit" class="btn btn-primary" id="quickAddSubmitBtn">Detect Account &amp; Import</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- Add Account Modal -->
+  <div class="modal-backdrop hidden" id="addAccountModal">
+    <div class="modal">
+      <div class="modal-header">
+        <h2>Add Figma Account</h2>
+        <button class="icon-btn" data-close="addAccountModal">✕</button>
+      </div>
+      <div class="tabs">
+        <button class="tab-btn active" data-tab="patTab">Personal Access Token</button>
+        <button class="tab-btn" data-tab="oauthTab">OAuth 2.0 Login</button>
+      </div>
+
+      <div id="patTab" class="tab-pane active">
+        <p class="hint">
+          In Figma, go to <strong>Settings → Security → Personal access tokens</strong>, generate a token with
+          <code>file_content:read</code>, <code>projects:read</code>, and <code>current_user:read</code>.
+        </p>
+        <form id="patForm">
+          <label class="field-label">Personal Access Token *</label>
+          <input type="password" id="patInput" class="text-input" placeholder="figd_..." required />
+
+          <label class="field-label">First Team / Project / File URL (optional)</label>
+          <input
+            type="text"
+            id="patTeamInput"
+            class="text-input"
+            placeholder="https://www.figma.com/files/team/123456789/..."
+          />
+
+          <div class="modal-actions">
+            <button type="button" class="btn btn-ghost" data-close="addAccountModal">Cancel</button>
+            <button type="submit" class="btn btn-primary" id="patSubmitBtn">Connect Account</button>
+          </div>
+        </form>
+      </div>
+
+      <div id="oauthTab" class="tab-pane hidden">
+        <p class="hint">
+          Log in with Figma's official OAuth 2.0 screen. Note: if you are already signed into Figma in this browser,
+          switch accounts in Figma first to add another account.
+        </p>
+        <div id="oauthNotConfiguredNotice" class="warning-box hidden">
+          OAuth Client ID &amp; Secret are not configured yet. Click <strong>OAuth Settings</strong> in the sidebar first.
+        </div>
+        <div class="modal-actions">
+          <button type="button" class="btn btn-ghost" data-close="addAccountModal">Cancel</button>
+          <a href="/api/auth/figma/start" class="btn btn-primary" id="oauthLoginLink">Continue with Figma OAuth</a>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Add Team / Project / File Source Modal -->
+  <div class="modal-backdrop hidden" id="addSourceModal">
+    <div class="modal">
+      <div class="modal-header">
+        <h2>Sources for <span id="sourceModalAccountName">Account</span></h2>
+        <button class="icon-btn" data-close="addSourceModal">✕</button>
+      </div>
+      <p class="hint">
+        Use <strong>Auto-Discover</strong> to scan your logged-in Figma dashboard, or paste one or multiple Team / Project / File URLs below.
+      </p>
+      <div id="autoDiscoverWrap" class="hidden" style="margin-bottom: 12px;">
+        <button type="button" class="btn btn-primary full-width" id="autoDiscoverBtn">
+          Auto-Discover Teams, Projects &amp; Files
+        </button>
+      </div>
+      <form id="addSourceForm" class="inline-form">
+        <textarea
+          id="sourceInput"
+          class="text-input"
+          rows="2"
+          placeholder="Paste one or multiple Figma URLs (Team, Project, or File/Draft)..."
+          required
+        ></textarea>
+        <button type="submit" class="btn btn-secondary" id="addSourceSubmitBtn">Import</button>
+      </form>
+
+      <div class="sources-list-wrap">
+        <div class="sidebar-label" style="padding: 0;">Connected Sources</div>
+        <div id="accountSourcesList" class="sources-list"></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Create / Edit Folder Modal -->
+  <div class="modal-backdrop hidden" id="folderModal">
+    <div class="modal" style="max-width: 420px;">
+      <div class="modal-header">
+        <h2 id="folderModalTitle">New Folder</h2>
+        <button class="icon-btn" data-close="folderModal">✕</button>
+      </div>
+      <form id="folderForm">
+        <label class="field-label">Folder Name *</label>
+        <input type="text" id="folderNameInput" class="text-input" placeholder="e.g. Deema Project, Client Handoff" required />
+
+        <label class="field-label">Color</label>
+        <div class="color-swatches" id="folderColorSwatches">
+          <button type="button" class="swatch active" data-color="#0d99ff" style="background:#0d99ff"></button>
+          <button type="button" class="swatch" data-color="#a855f7" style="background:#a855f7"></button>
+          <button type="button" class="swatch" data-color="#22c55e" style="background:#22c55e"></button>
+          <button type="button" class="swatch" data-color="#f24e1e" style="background:#f24e1e"></button>
+          <button type="button" class="swatch" data-color="#f59e0b" style="background:#f59e0b"></button>
+          <button type="button" class="swatch" data-color="#ec4899" style="background:#ec4899"></button>
+          <button type="button" class="swatch" data-color="#14b8a6" style="background:#14b8a6"></button>
+          <button type="button" class="swatch" data-color="#9898a6" style="background:#9898a6"></button>
+          <input type="color" id="folderCustomColor" class="color-picker-input" value="#0d99ff" title="Custom color" />
+        </div>
+
+        <div class="modal-actions">
+          <button type="button" class="btn btn-ghost" data-close="folderModal">Cancel</button>
+          <button type="submit" class="btn btn-primary" id="folderSubmitBtn">Save Folder</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- Assign File to Folders Modal -->
+  <div class="modal-backdrop hidden" id="assignFolderModal">
+    <div class="modal" style="max-width: 420px;">
+      <div class="modal-header">
+        <h2>Add to Folder</h2>
+        <button class="icon-btn" data-close="assignFolderModal">✕</button>
+      </div>
+      <div id="assignFileLabel" class="hint" style="margin-bottom: 10px;"></div>
+      <div id="assignFoldersList" class="sources-list" style="max-height: 260px;"></div>
+      <div class="modal-actions" style="justify-content: space-between;">
+        <button type="button" class="btn btn-secondary" id="quickNewFolderFromAssignBtn">+ New Folder</button>
+        <button type="button" class="btn btn-primary" data-close="assignFolderModal">Done</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Local .fig Folders Modal -->
+  <div class="modal-backdrop hidden" id="localFoldersModal">
+    <div class="modal">
+      <div class="modal-header">
+        <h2>Local .fig Folders</h2>
+        <button class="icon-btn" data-close="localFoldersModal">✕</button>
+      </div>
+      <p class="hint">
+        Add Mac folders where you save <code>.fig</code> files (via Figma's <strong>File → Save local copy</strong>).
+        Figregator indexes them automatically and opens them in Figma when clicked.
+      </p>
+      <form id="localFolderForm" class="inline-form">
+        <input
+          type="text"
+          id="localFolderInput"
+          class="text-input"
+          placeholder="~/Documents/Figma Backups"
+          required
+        />
+        <button type="submit" class="btn btn-primary">Add Folder</button>
+      </form>
+      <div style="margin-top: 8px; display: flex; gap: 6px; flex-wrap: wrap;">
+        <button type="button" class="mini-btn" id="addDefaultBackupFolderBtn">+ ~/Documents/Figma Backups</button>
+        <button type="button" class="mini-btn" id="addDownloadsFolderBtn">+ ~/Downloads</button>
+      </div>
+      <div class="sources-list-wrap">
+        <div class="sidebar-label" style="padding: 0;">Watched Folders</div>
+        <div id="localFoldersList" class="sources-list"></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- About & Updates Modal -->
+  <div class="modal-backdrop hidden" id="aboutModal">
+    <div class="modal" style="max-width: 460px;">
+      <div class="modal-header">
+        <h2>About Figregator</h2>
+        <button class="icon-btn" data-close="aboutModal">✕</button>
+      </div>
+      <div style="display:flex;align-items:center;gap:14px;margin-bottom:16px;">
+        <img src="/logo.png" alt="Figregator" style="width:52px;height:52px;border-radius:12px;border:1px solid var(--border-strong);" />
+        <div>
+          <div style="font-size:17px;font-weight:600;">Figregator</div>
+          <div style="font-size:12px;color:var(--text-muted);" id="aboutVersionLabel">Version 1.0.0 · macOS</div>
+        </div>
+      </div>
+      <p class="hint">
+        <strong>Figregator</strong> (Figma + Aggregator) is a lightweight native macOS workspace that brings all your
+        Figma accounts, teams, projects, drafts, and local <code>.fig</code> backups together in one searchable hub —
+        and launches any file directly in the Figma Mac app with a single click.
+      </p>
+      <div class="sources-list" style="margin-bottom: 14px;">
+        <div class="source-item">
+          <span style="color:var(--text-muted)">GitHub Repository</span>
+          <a id="aboutRepoLink" href="https://github.com/arashpush/figregator" target="_blank" rel="noreferrer">
+            github.com/arashpush/figregator ↗
+          </a>
+        </div>
+        <div class="source-item">
+          <span style="color:var(--text-muted)">Update Status</span>
+          <span id="updateStatusText" style="font-size:12px;color:var(--text-muted);">Not checked yet</span>
+        </div>
+      </div>
+      <div class="modal-actions" style="justify-content: space-between;">
+        <button type="button" class="btn btn-secondary" id="checkUpdateBtn">Check for Updates</button>
+        <button type="button" class="btn btn-primary" data-close="aboutModal">Close</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- OAuth Settings Modal -->
+  <div class="modal-backdrop hidden" id="oauthSettingsModal">
+    <div class="modal">
+      <div class="modal-header">
+        <h2>Figma OAuth App Settings</h2>
+        <button class="icon-btn" data-close="oauthSettingsModal">✕</button>
+      </div>
+      <p class="hint">
+        Create an app at <a href="https://www.figma.com/developers/apps" target="_blank" rel="noreferrer">figma.com/developers/apps</a>
+        with callback URL <code id="callbackUrlPreview">http://localhost:3456/api/auth/figma/callback</code>.
+      </p>
+      <form id="oauthSettingsForm">
+        <label class="field-label">Client ID</label>
+        <input type="text" id="oauthClientIdInput" class="text-input" placeholder="Figma Client ID" />
+
+        <label class="field-label">Client Secret</label>
+        <input type="password" id="oauthClientSecretInput" class="text-input" placeholder="Figma Client Secret" />
+
+        <div class="modal-actions">
+          <button type="button" class="btn btn-ghost" data-close="oauthSettingsModal">Cancel</button>
+          <button type="submit" class="btn btn-primary">Save Settings</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <div id="toast" class="toast hidden"></div>
+
+  <script src="/app.js"></script>
+</body>
+</html>
