@@ -28,6 +28,9 @@ const state = {
   aiSearchKeys: null,
   activeHandoffFolderId: null,
   suggestedFolders: [],
+  theme: localStorage.getItem('figregator_theme') || 'dark',
+  hideThumbnails: localStorage.getItem('figregator_hide_thumbs') === '1',
+  ctxFolderId: null,
 };
 
 const els = {
@@ -42,8 +45,13 @@ const els = {
   accountsList: document.getElementById('accountsList'),
   searchInput: document.getElementById('searchInput'),
   clearSearchBtn: document.getElementById('clearSearchBtn'),
-  unifiedFilterSelect: document.getElementById('unifiedFilterSelect'),
-  projectOptGroup: document.getElementById('projectOptGroup'),
+  customFilterWrap: document.getElementById('customFilterWrap'),
+  customFilterBtn: document.getElementById('customFilterBtn'),
+  customFilterLabel: document.getElementById('customFilterLabel'),
+  customFilterMenu: document.getElementById('customFilterMenu'),
+  toggleImagesBtn: document.getElementById('toggleImagesBtn'),
+  toggleThemeBtn: document.getElementById('toggleThemeBtn'),
+  folderContextMenu: document.getElementById('folderContextMenu'),
   viewToggleGroup: document.getElementById('viewToggleGroup'),
   gridViewBtn: document.getElementById('gridViewBtn'),
   listViewBtn: document.getElementById('listViewBtn'),
@@ -242,7 +250,7 @@ function getFilteredFiles() {
 
 function renderFoldersSidebar() {
   if (!state.folders || state.folders.length === 0) {
-    els.foldersList.innerHTML = `<div class="hint" style="padding: 4px 8px; font-size: 11.5px; margin: 0;">No folders yet.</div>`;
+    els.foldersList.innerHTML = `<div class="hint" style="padding: 4px 8px; font-size: 12px; margin: 0;">No folders yet.</div>`;
     return;
   }
 
@@ -251,15 +259,15 @@ function renderFoldersSidebar() {
     .map((fld) => {
       const count = (fld.fileKeys || []).filter((k) => existingKeys.has(k)).length;
       const isActive = state.selectedFolderId === fld.id;
+      const col = escapeHtml(fld.color || '#0d99ff');
       return `
-        <div class="folder-nav-item ${isActive ? 'active' : ''}" data-select-folder="${escapeHtml(fld.id)}">
-          <span class="folder-dot" style="background:${escapeHtml(fld.color)}"></span>
+        <div class="folder-nav-item ${isActive ? 'active' : ''}" data-select-folder="${escapeHtml(fld.id)}" data-context-folder="${escapeHtml(fld.id)}">
+          <span class="folder-icon-svg" style="color:${col}">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" opacity="0.9">
+              <path d="M10 4H4a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-8l-2-2z"/>
+            </svg>
+          </span>
           <span class="folder-nav-name">${escapeHtml(fld.name)}</span>
-          <div class="folder-row-actions">
-            <button class="folder-mini-icon" data-handoff-folder="${escapeHtml(fld.id)}" title="Export Handoff Pack">↗</button>
-            <button class="folder-mini-icon" data-edit-folder="${escapeHtml(fld.id)}" title="Edit folder">✎</button>
-            <button class="folder-mini-icon" data-delete-folder="${escapeHtml(fld.id)}" title="Delete folder">✕</button>
-          </div>
           <span class="nav-count">${count}</span>
         </div>
       `;
@@ -311,6 +319,14 @@ function renderAccounts() {
     .join('');
 }
 
+const SORT_LABELS = {
+  used: 'Last Used',
+  modified: 'Last Modified',
+  today: 'Updated Today',
+  week: 'Updated This Week',
+  name: 'Name (A–Z)',
+};
+
 function renderProjectFilter() {
   const relevantFiles =
     state.selectedAccountId === 'all'
@@ -318,16 +334,36 @@ function renderProjectFilter() {
       : state.files.filter((f) => f.accountId === state.selectedAccountId);
 
   const projects = [...new Set(relevantFiles.map((f) => f.projectName).filter(Boolean))].sort();
-  els.projectOptGroup.innerHTML =
-    `<option value="project:all">All Projects (${projects.length})</option>` +
-    projects.map((p) => `<option value="project:${escapeHtml(p)}">Project: ${escapeHtml(p)}</option>`).join('');
-
-  if (state.selectedProject !== 'all' && projects.includes(state.selectedProject)) {
-    els.unifiedFilterSelect.value = `project:${state.selectedProject}`;
-  } else {
+  if (state.selectedProject !== 'all' && !projects.includes(state.selectedProject)) {
     state.selectedProject = 'all';
-    els.unifiedFilterSelect.value = `sort:${state.sortBy}`;
   }
+
+  els.customFilterLabel.textContent =
+    state.selectedProject !== 'all'
+      ? `Project: ${state.selectedProject}`
+      : SORT_LABELS[state.sortBy] || 'Last Used';
+
+  const sortItems = Object.entries(SORT_LABELS)
+    .map(([val, label]) => {
+      const active = state.selectedProject === 'all' && state.sortBy === val ? 'active' : '';
+      return `<button type="button" class="dropdown-item ${active}" data-dd-sort="${val}"><span>${label}</span>${active ? '<span>✓</span>' : ''}</button>`;
+    })
+    .join('');
+
+  const projItems = [
+    `<button type="button" class="dropdown-item ${state.selectedProject === 'all' ? 'active' : ''}" data-dd-project="all"><span>All Projects (${projects.length})</span>${state.selectedProject === 'all' ? '<span>✓</span>' : ''}</button>`,
+    ...projects.map((p) => {
+      const active = state.selectedProject === p ? 'active' : '';
+      return `<button type="button" class="dropdown-item ${active}" data-dd-project="${escapeHtml(p)}"><span>${escapeHtml(p)}</span>${active ? '<span>✓</span>' : ''}</button>`;
+    }),
+  ].join('');
+
+  els.customFilterMenu.innerHTML = `
+    <div class="dropdown-group-label">Sort By</div>
+    ${sortItems}
+    <div class="dropdown-group-label" style="margin-top:4px;">Projects</div>
+    ${projItems}
+  `;
 }
 
 function renderSmartBanners() {
@@ -410,10 +446,19 @@ function renderActiveFilterBar() {
           <span>Folder: <strong style="color:var(--text)">${escapeHtml(fld.name)}</strong></span>
         </span>
         <div style="display:flex;gap:6px;">
-          <button class="mini-btn" onclick="openHandoffModal('${escapeHtml(fld.id)}')">Export Handoff ↗</button>
+          <button class="mini-btn" onclick="openHandoffModal('${escapeHtml(fld.id)}')">Handoff ↗</button>
+          <button class="mini-btn" id="editActiveFolderBtn">Edit</button>
+          <button class="mini-btn danger" id="deleteActiveFolderBtn">Delete</button>
           <button class="mini-btn" id="clearAccountFilterBtn">Clear</button>
         </div>
       `;
+      document.getElementById('editActiveFolderBtn')?.addEventListener('click', () => openFolderModal(fld));
+      document.getElementById('deleteActiveFolderBtn')?.addEventListener('click', async () => {
+        await fetch(`/api/folders/${encodeURIComponent(fld.id)}`, { method: 'DELETE' });
+        state.selectedFolderId = 'all';
+        showToast('Folder deleted');
+        await fetchState();
+      });
       document.getElementById('clearAccountFilterBtn')?.addEventListener('click', () => {
         state.selectedFolderId = 'all';
         state.selectedAccountId = 'all';
@@ -459,8 +504,9 @@ function renderActiveFilterBar() {
 
 function renderFiles() {
   els.commentsContainer.classList.add('hidden');
-  els.unifiedFilterSelect.classList.remove('hidden');
+  els.customFilterWrap.classList.remove('hidden');
   els.viewToggleGroup.classList.remove('hidden');
+  els.toggleImagesBtn.classList.remove('hidden');
 
   const filtered = getFilteredFiles();
   els.clearSearchBtn.classList.toggle('hidden', !state.searchQuery);
@@ -488,7 +534,7 @@ function renderFiles() {
 
   els.emptyState.classList.add('hidden');
   els.filesContainer.classList.remove('hidden');
-  els.filesContainer.className = state.viewMode === 'grid' ? 'files-grid' : 'files-list';
+  els.filesContainer.className = `${state.viewMode === 'grid' ? 'files-grid' : 'files-list'} animate-enter`;
 
   const extSvg = `<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/><polyline points="15 3 21 3 21 9"/><line x1="10" y1="14" x2="21" y2="3"/></svg>`;
   const copySvg = `<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>`;
@@ -513,9 +559,9 @@ function renderFiles() {
       .map((f) => {
         const folderPills = getFileFolderPills(f.key);
         if (f.isLocal) {
-          return `
-            <div class="file-card" data-open-local="${escapeHtml(f.localPath)}" data-open-name="${escapeHtml(f.name)}">
-              <div class="file-thumb">
+          const localThumbHtml = state.hideThumbnails
+            ? ''
+            : `<div class="file-thumb">
                 <div class="thumb-placeholder" style="display:flex;flex-direction:column;align-items:center;gap:6px;">
                   <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="#a855f7" stroke-width="1.6">
                     <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/>
@@ -523,7 +569,10 @@ function renderFiles() {
                   <span style="font-size:11px;color:#d8b4fe">${formatBytes(f.sizeBytes)}</span>
                 </div>
                 <span class="open-badge">Open .fig ↗</span>
-              </div>
+              </div>`;
+          return `
+            <div class="file-card" data-open-local="${escapeHtml(f.localPath)}" data-open-name="${escapeHtml(f.name)}">
+              ${localThumbHtml}
               <div class="file-body">
                 <div class="file-title-row">
                   <div class="file-name">${escapeHtml(f.name)}</div>
@@ -554,14 +603,17 @@ function renderFiles() {
             ? `<button class="card-action-btn danger" data-remove-file="${escapeHtml(f.key)}" data-account-id="${escapeHtml(f.accountId)}" data-tip="Remove">${trashSvg}</button>`
             : '';
         const changedBadge = f.changedSinceLastSync ? `<span class="changed-dot">Updated</span>` : '';
-
-        return `
-          <div class="file-card" data-open-key="${escapeHtml(f.key)}" data-account-id="${escapeHtml(f.accountId)}" data-open-name="${escapeHtml(f.name)}">
-            <div class="file-thumb">
+        const thumbSection = state.hideThumbnails
+          ? ''
+          : `<div class="file-thumb">
               ${thumb}
               ${changedBadge}
               <span class="open-badge">Open in Figma ↗</span>
-            </div>
+            </div>`;
+
+        return `
+          <div class="file-card" data-open-key="${escapeHtml(f.key)}" data-account-id="${escapeHtml(f.accountId)}" data-open-name="${escapeHtml(f.name)}">
+            ${thumbSection}
             <div class="file-body">
               <div class="file-title-row">
                 <div class="file-name">${escapeHtml(f.name)}</div>
@@ -605,9 +657,11 @@ function renderFiles() {
             </div>
           `;
         }
-        const thumb = f.thumbnailUrl
-          ? `<img src="${escapeHtml(f.thumbnailUrl)}" alt="" loading="lazy" />`
-          : `<span style="font-size:10px;color:#777">FIG</span>`;
+        const thumb = state.hideThumbnails
+          ? `<span style="font-size:10px;color:#777">FIG</span>`
+          : f.thumbnailUrl
+            ? `<img src="${escapeHtml(f.thumbnailUrl)}" alt="" loading="lazy" />`
+            : `<span style="font-size:10px;color:#777">FIG</span>`;
         const delBtn =
           f.source === 'pinned'
             ? `<button class="mini-btn danger" data-remove-file="${escapeHtml(f.key)}" data-account-id="${escapeHtml(f.accountId)}">✕</button>`
@@ -635,9 +689,11 @@ function renderFiles() {
 function renderCommentsInbox() {
   els.filesContainer.classList.add('hidden');
   els.emptyState.classList.add('hidden');
-  els.unifiedFilterSelect.classList.add('hidden');
+  els.customFilterWrap.classList.add('hidden');
   els.viewToggleGroup.classList.add('hidden');
+  els.toggleImagesBtn.classList.add('hidden');
   els.commentsContainer.classList.remove('hidden');
+  els.commentsContainer.className = 'comments-list animate-enter';
 
   const q = state.searchQuery.trim().toLowerCase();
   const filtered = state.commentsCache.filter((c) => {
@@ -1199,36 +1255,7 @@ els.assignFoldersList.addEventListener('click', async (e) => {
 
 document.getElementById('quickNewFolderFromAssignBtn').addEventListener('click', () => openFolderModal(null));
 
-els.foldersList.addEventListener('click', async (e) => {
-  const handoffBtn = e.target.closest('[data-handoff-folder]');
-  if (handoffBtn) {
-    e.stopPropagation();
-    openHandoffModal(handoffBtn.getAttribute('data-handoff-folder'));
-    return;
-  }
-  const editBtn = e.target.closest('[data-edit-folder]');
-  if (editBtn) {
-    e.stopPropagation();
-    const fld = state.folders.find((f) => f.id === editBtn.getAttribute('data-edit-folder'));
-    if (fld) openFolderModal(fld);
-    return;
-  }
-  const delBtn = e.target.closest('[data-delete-folder]');
-  if (delBtn) {
-    e.stopPropagation();
-    if (delBtn.dataset.armed !== '1') {
-      delBtn.dataset.armed = '1';
-      delBtn.textContent = '?';
-      setTimeout(() => { if (delBtn.isConnected) { delBtn.dataset.armed = '0'; delBtn.textContent = '✕'; } }, 2500);
-      return;
-    }
-    const id = delBtn.getAttribute('data-delete-folder');
-    await fetch(`/api/folders/${encodeURIComponent(id)}`, { method: 'DELETE' });
-    if (state.selectedFolderId === id) state.selectedFolderId = 'all';
-    showToast('Folder deleted');
-    await fetchState();
-    return;
-  }
+els.foldersList.addEventListener('click', (e) => {
   const item = e.target.closest('[data-select-folder]');
   if (item) {
     state.activeTab = 'files';
@@ -1236,6 +1263,47 @@ els.foldersList.addEventListener('click', async (e) => {
     state.selectedAccountId = 'all';
     render();
   }
+});
+
+els.foldersList.addEventListener('contextmenu', (e) => {
+  const item = e.target.closest('[data-context-folder]');
+  if (!item) return;
+  e.preventDefault();
+  state.ctxFolderId = item.getAttribute('data-context-folder');
+  const menu = els.folderContextMenu;
+  menu.style.left = `${Math.min(e.clientX, window.innerWidth - 200)}px`;
+  menu.style.top = `${Math.min(e.clientY, window.innerHeight - 130)}px`;
+  menu.classList.remove('hidden');
+});
+
+document.addEventListener('click', (e) => {
+  if (!e.target.closest('#folderContextMenu')) {
+    els.folderContextMenu.classList.add('hidden');
+  }
+  if (!e.target.closest('#customFilterWrap')) {
+    els.customFilterMenu.classList.add('hidden');
+    els.customFilterBtn.classList.remove('open');
+  }
+});
+
+document.getElementById('ctxHandoffBtn').addEventListener('click', () => {
+  els.folderContextMenu.classList.add('hidden');
+  if (state.ctxFolderId) openHandoffModal(state.ctxFolderId);
+});
+
+document.getElementById('ctxEditFolderBtn').addEventListener('click', () => {
+  els.folderContextMenu.classList.add('hidden');
+  const fld = state.folders.find((f) => f.id === state.ctxFolderId);
+  if (fld) openFolderModal(fld);
+});
+
+document.getElementById('ctxDeleteFolderBtn').addEventListener('click', async () => {
+  els.folderContextMenu.classList.add('hidden');
+  if (!state.ctxFolderId) return;
+  await fetch(`/api/folders/${encodeURIComponent(state.ctxFolderId)}`, { method: 'DELETE' });
+  if (state.selectedFolderId === state.ctxFolderId) state.selectedFolderId = 'all';
+  showToast('Folder deleted');
+  await fetchState();
 });
 
 // Local Folders
@@ -1438,15 +1506,61 @@ els.clearSearchBtn.addEventListener('click', () => {
   else renderFiles();
 });
 
-els.unifiedFilterSelect.addEventListener('change', (e) => {
-  const val = e.target.value;
-  if (val.startsWith('sort:')) {
-    state.sortBy = val.slice(5);
-    state.selectedProject = 'all';
-  } else if (val.startsWith('project:')) {
-    state.selectedProject = val.slice(8);
-  }
+// Theme & Hide Previews Toggles
+function applyTheme() {
+  document.documentElement.setAttribute('data-theme', state.theme);
+  els.toggleThemeBtn.setAttribute('data-tip', state.theme === 'light' ? 'Dark Mode' : 'Light Mode');
+  els.toggleThemeBtn.classList.toggle('active', state.theme === 'light');
+}
+
+function applyThumbnailsToggle() {
+  els.toggleImagesBtn.classList.toggle('active', state.hideThumbnails);
+  els.toggleImagesBtn.setAttribute('data-tip', state.hideThumbnails ? 'Show Previews' : 'Hide Previews');
+}
+
+applyTheme();
+applyThumbnailsToggle();
+
+els.toggleThemeBtn.addEventListener('click', () => {
+  state.theme = state.theme === 'light' ? 'dark' : 'light';
+  localStorage.setItem('figregator_theme', state.theme);
+  applyTheme();
+});
+
+els.toggleImagesBtn.addEventListener('click', () => {
+  state.hideThumbnails = !state.hideThumbnails;
+  localStorage.setItem('figregator_hide_thumbs', state.hideThumbnails ? '1' : '0');
+  applyThumbnailsToggle();
   renderFiles();
+});
+
+// Custom Capsule Dropdown
+els.customFilterBtn.addEventListener('click', (e) => {
+  e.stopPropagation();
+  const isOpen = !els.customFilterMenu.classList.contains('hidden');
+  els.customFilterMenu.classList.toggle('hidden', isOpen);
+  els.customFilterBtn.classList.toggle('open', !isOpen);
+});
+
+els.customFilterMenu.addEventListener('click', (e) => {
+  const sortBtn = e.target.closest('[data-dd-sort]');
+  if (sortBtn) {
+    state.sortBy = sortBtn.getAttribute('data-dd-sort');
+    state.selectedProject = 'all';
+    els.customFilterMenu.classList.add('hidden');
+    els.customFilterBtn.classList.remove('open');
+    renderProjectFilter();
+    renderFiles();
+    return;
+  }
+  const projBtn = e.target.closest('[data-dd-project]');
+  if (projBtn) {
+    state.selectedProject = projBtn.getAttribute('data-dd-project');
+    els.customFilterMenu.classList.add('hidden');
+    els.customFilterBtn.classList.remove('open');
+    renderProjectFilter();
+    renderFiles();
+  }
 });
 
 els.gridViewBtn.addEventListener('click', () => {
