@@ -1,12 +1,16 @@
 import Cocoa
 import WebKit
 
-final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavigationDelegate, WKUIDelegate, WKScriptMessageHandler {
+final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavigationDelegate, WKUIDelegate, WKScriptMessageHandler, WKDownloadDelegate {
     private var window: NSWindow!
     private var webView: WKWebView!
     private var discoverWindow: NSWindow?
     private var discoverWebView: WKWebView?
     private var discoverAccountId: String?
+    private var downloadWindow: NSWindow?
+    private var downloadWebView: WKWebView?
+    private var downloadTarget: (key: String, name: String, accountId: String)?
+    private var downloadDestPath: String?
     private var serverProcess: Process?
     private let port = 3456
     private var lastClipboardSeen: String = ""
@@ -226,6 +230,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNa
         decidePolicyFor navigationAction: WKNavigationAction,
         decisionHandler: @escaping (WKNavigationActionPolicy) -> Void
     ) {
+        if navigationAction.shouldPerformDownload {
+            decisionHandler(.download)
+            return
+        }
         guard let url = navigationAction.request.url else {
             decisionHandler(.allow)
             return
@@ -236,6 +244,86 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNa
             return
         }
         decisionHandler(.allow)
+    }
+
+    func webView(
+        _ webView: WKWebView,
+        decidePolicyFor navigationResponse: WKNavigationResponse,
+        decisionHandler: @escaping (WKNavigationResponsePolicy) -> Void
+    ) {
+        if !navigationResponse.canShowMIMEType {
+            decisionHandler(.download)
+            return
+        }
+        decisionHandler(.allow)
+    }
+
+    func webView(_ webView: WKWebView, navigationAction: WKNavigationAction, didBecome download: WKDownload) {
+        download.delegate = self
+    }
+
+    func webView(_ webView: WKWebView, navigationResponse: WKNavigationResponse, didBecome download: WKDownload) {
+        download.delegate = self
+    }
+
+    func download(
+        _ download: WKDownload,
+        decideDestinationUsing response: URLResponse,
+        suggestedFilename: String,
+        completionHandler: @escaping (URL?) -> Void
+    ) {
+        let offlineDir = URL(fileURLWithPath: NSHomeDirectory())
+            .appendingPathComponent("Documents")
+            .appendingPathComponent("Figregator Offline")
+        try? FileManager.default.createDirectory(at: offlineDir, withIntermediateDirectories: true)
+
+        let rawName = downloadTarget?.name ?? suggestedFilename.replacingOccurrences(of: ".fig", with: "")
+        let safeName = rawName
+            .replacingOccurrences(of: "/", with: "_")
+            .replacingOccurrences(of: ":", with: "_")
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        let keySuffix = downloadTarget?.key ?? "file"
+        let fileName = "\(safeName.isEmpty ? "FigmaFile" : safeName) (\(keySuffix)).fig"
+        let destURL = offlineDir.appendingPathComponent(fileName)
+        try? FileManager.default.removeItem(at: destURL)
+        downloadDestPath = destURL.path
+        completionHandler(destURL)
+    }
+
+    func downloadDidFinish(_ download: WKDownload) {
+        guard let target = downloadTarget, let destPath = downloadDestPath else { return }
+        let attrs = try? FileManager.default.attributesOfItem(atPath: destPath)
+        let sizeBytes = (attrs?[.size] as? NSNumber)?.intValue ?? 0
+
+        let endpoint = URL(string: "http://127.0.0.1:\(port)/api/files/\(target.key)/local-copy")!
+        var req = URLRequest(url: endpoint)
+        req.httpMethod = "POST"
+        req.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        req.httpBody = try? JSONSerialization.data(withJSONObject: [
+            "accountId": target.accountId,
+            "localPath": destPath,
+            "sizeBytes": sizeBytes
+        ])
+
+        URLSession.shared.dataTask(with: req) { [weak self] _, _, _ in
+            DispatchQueue.main.async {
+                guard let self = self else { return }
+                self.downloadWindow?.close()
+                self.downloadWindow = nil
+                self.downloadWebView = nil
+                let escaped = target.name.replacingOccurrences(of: "'", with: "\\'")
+                self.webView.evaluateJavaScript("window.onFigregatorLocalSaved && window.onFigregatorLocalSaved('\(escaped)')", completionHandler: nil)
+            }
+        }.resume()
+    }
+
+    func download(_ download: WKDownload, didFailWithError error: Error, resumeData: Data?) {
+        DispatchQueue.main.async {
+            let alert = NSAlert()
+            alert.messageText = "Download Failed"
+            alert.informativeText = error.localizedDescription
+            alert.runModal()
+        }
     }
 
     func webView(
@@ -275,11 +363,66 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNa
             DispatchQueue.main.async {
                 self.openDiscoverWindow(accountId: accountId)
             }
+        } else if action == "downloadLocalFig",
+                  let key = body["key"] as? String,
+                  let name = body["name"] as? String {
+            let accountId = body["accountId"] as? String ?? ""
+            DispatchQueue.main.async {
+                self.openDownloadFigWindow(key: key, name: name, accountId: accountId)
+            }
         } else if action == "checkClipboard" {
             DispatchQueue.main.async {
                 self.checkClipboardAndNotify()
             }
         }
+    }
+
+    private func openDownloadFigWindow(key: String, name: String, accountId: String) {
+        downloadTarget = (key: key, name: name, accountId: accountId)
+        downloadDestPath = nil
+        downloadWindow?.close()
+
+        let win = NSWindow(
+            contentRect: NSRect(x: 0, y: 0, width: 1180, height: 780),
+            styleMask: [.titled, .closable, .resizable],
+            backing: .buffered,
+            defer: false
+        )
+        win.title = "Save Local .fig — \(name)"
+        win.backgroundColor = NSColor(calibratedRed: 0.08, green: 0.08, blue: 0.1, alpha: 1.0)
+        win.center()
+
+        let root = NSView(frame: win.contentView!.bounds)
+        root.autoresizingMask = [.width, .height]
+
+        let barHeight: CGFloat = 46
+        let bar = NSView(frame: NSRect(x: 0, y: root.bounds.height - barHeight, width: root.bounds.width, height: barHeight))
+        bar.autoresizingMask = [.width, .minYMargin]
+        bar.wantsLayer = true
+        bar.layer?.backgroundColor = NSColor(calibratedRed: 0.11, green: 0.11, blue: 0.14, alpha: 1.0).cgColor
+
+        let label = NSTextField(labelWithString: "Log in if asked, then click Figma Menu (top-left) → File → Save local copy... Figregator will save the .fig automatically.")
+        label.frame = NSRect(x: 16, y: 13, width: root.bounds.width - 32, height: 20)
+        label.textColor = .lightGray
+        label.font = NSFont.systemFont(ofSize: 12.5, weight: .medium)
+        label.autoresizingMask = [.width]
+        bar.addSubview(label)
+
+        let wvConfig = WKWebViewConfiguration()
+        wvConfig.websiteDataStore = .default()
+        let wv = WKWebView(frame: NSRect(x: 0, y: 0, width: root.bounds.width, height: root.bounds.height - barHeight), configuration: wvConfig)
+        wv.autoresizingMask = [.width, .height]
+        wv.navigationDelegate = self
+        wv.uiDelegate = self
+        wv.load(URLRequest(url: URL(string: "https://www.figma.com/design/\(key)")!))
+
+        root.addSubview(wv)
+        root.addSubview(bar)
+        win.contentView = root
+        win.makeKeyAndOrderFront(nil)
+
+        downloadWindow = win
+        downloadWebView = wv
     }
 
     private func openDiscoverWindow(accountId: String) {

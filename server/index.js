@@ -123,6 +123,12 @@ app.get('/api/state', (_req, res) => {
     ...lf,
     lastOpenedAt: localMeta[lf.localPath]?.lastOpenedAt || null,
   }));
+  const cloudFiles = store.files.map((f) => {
+    if (f.localCopy?.path) {
+      return { ...f, localCopyExists: fs.existsSync(f.localCopy.path) };
+    }
+    return f;
+  });
   res.json({
     version: getCurrentVersion(),
     repoUrl: REPO_URL,
@@ -138,7 +144,7 @@ app.get('/api/state', (_req, res) => {
     folders: store.folders || [],
     commentsCache: store.commentsCache || [],
     accounts: store.accounts.map(sanitizeAccount),
-    files: [...store.files, ...localFiles],
+    files: [...cloudFiles, ...localFiles],
   });
 });
 
@@ -1258,6 +1264,40 @@ app.delete('/api/accounts/:accountId', (req, res) => {
   store.files = store.files.filter((f) => f.accountId !== accountId);
   saveStore(store);
   res.json({ ok: true });
+});
+
+// Register a downloaded local .fig copy for a cloud file
+app.post('/api/files/:key/local-copy', (req, res) => {
+  const { key } = req.params;
+  const { accountId, localPath, sizeBytes } = req.body || {};
+  if (!localPath || !fs.existsSync(localPath)) {
+    return res.status(400).json({ error: 'Local .fig file path not found on disk.' });
+  }
+  const store = loadStore();
+  const fileEntry = store.files.find(
+    (f) => f.key === key && (!accountId || f.accountId === accountId)
+  );
+  if (!fileEntry) {
+    return res.status(404).json({ error: 'File not found in store.' });
+  }
+
+  const stat = fs.statSync(localPath);
+  fileEntry.localCopy = {
+    path: localPath,
+    savedAt: new Date().toISOString(),
+    syncedRemoteModified: fileEntry.lastModified || new Date().toISOString(),
+    sizeBytes: sizeBytes || stat.size,
+  };
+
+  // Also ensure the parent folder is in localFolders so it appears in Local .fig too
+  const parentDir = path.dirname(localPath);
+  store.localFolders = store.localFolders || [];
+  if (!store.localFolders.includes(parentDir)) {
+    store.localFolders.push(parentDir);
+  }
+
+  saveStore(store);
+  res.json({ ok: true, localCopy: fileEntry.localCopy });
 });
 
 // Inspect file version history, estimated hours, and other collaborators (Tier 2 API)

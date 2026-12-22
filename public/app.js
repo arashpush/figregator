@@ -555,6 +555,7 @@ function renderFiles() {
   const folderSvg = `<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/></svg>`;
   const folderPlusSvg = `<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/><line x1="12" y1="11" x2="12" y2="17"/><line x1="9" y1="14" x2="15" y2="14"/></svg>`;
   const infoSvg = `<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><line x1="12" y1="16" x2="12" y2="12"/><line x1="12" y1="8" x2="12.01" y2="8"/></svg>`;
+  const dlSvg = `<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>`;
 
   const getFileFolderPills = (fileKey) => {
     const matching = state.folders.filter((fld) => (fld.fileKeys || []).includes(fileKey));
@@ -639,6 +640,7 @@ function renderFiles() {
               </div>
               <div class="file-actions-bar">
                 <button class="card-action-btn" data-inspect-file="${escapeHtml(f.key)}" data-account-id="${escapeHtml(f.accountId)}" data-file-name="${escapeHtml(f.name)}" data-tip="Details">${infoSvg}</button>
+                <button class="card-action-btn" data-download-fig="${escapeHtml(f.key)}" data-account-id="${escapeHtml(f.accountId)}" data-file-name="${escapeHtml(f.name)}" data-tip="Download .fig">${dlSvg}</button>
                 <button class="card-action-btn" data-assign-folder="${escapeHtml(f.key)}" data-file-name="${escapeHtml(f.name)}" data-tip="Add to folder">${folderPlusSvg}</button>
                 <button class="card-action-btn" data-copy-link="https://www.figma.com/design/${escapeHtml(f.key)}" data-tip="Copy link">${copySvg}</button>
                 <a class="card-action-btn" href="https://www.figma.com/design/${escapeHtml(f.key)}" target="_blank" rel="noreferrer" data-tip="Open in browser" onclick="event.stopPropagation()">${extSvg}</a>
@@ -1448,6 +1450,7 @@ els.filesContainer.addEventListener('click', async (e) => {
       menu.innerHTML = `
         <button type="button" class="context-menu-item" data-rm-open="${escapeHtml(f.key)}" data-rm-acc="${escapeHtml(f.accountId)}" data-rm-name="${escapeHtml(f.name)}">Open in Figma</button>
         <button type="button" class="context-menu-item" data-rm-details="${escapeHtml(f.key)}" data-rm-acc="${escapeHtml(f.accountId)}" data-rm-name="${escapeHtml(f.name)}">Details</button>
+        <button type="button" class="context-menu-item" data-rm-dl-fig="${escapeHtml(f.key)}" data-rm-acc="${escapeHtml(f.accountId)}" data-rm-name="${escapeHtml(f.name)}">Download Local .fig</button>
         <button type="button" class="context-menu-item" data-rm-folder="${escapeHtml(f.key)}" data-rm-name="${escapeHtml(f.name)}">Add to Folder</button>
         <button type="button" class="context-menu-item" data-rm-copy="https://www.figma.com/design/${escapeHtml(f.key)}">Copy Link</button>
         <a class="context-menu-item" href="https://www.figma.com/design/${escapeHtml(f.key)}" target="_blank" rel="noreferrer">Open in Browser</a>
@@ -1510,6 +1513,17 @@ els.filesContainer.addEventListener('click', async (e) => {
     });
     return;
   }
+  const dlFigBtn = e.target.closest('[data-download-fig]');
+  if (dlFigBtn) {
+    e.stopPropagation();
+    triggerDownloadLocalFig(
+      dlFigBtn.getAttribute('data-download-fig'),
+      dlFigBtn.getAttribute('data-file-name'),
+      dlFigBtn.getAttribute('data-account-id')
+    );
+    return;
+  }
+
   const inspectBtn = e.target.closest('[data-inspect-file]');
   if (inspectBtn) {
     e.stopPropagation();
@@ -1601,6 +1615,8 @@ els.rowActionMenu.addEventListener('click', async (e) => {
     openInFigmaMac(item.getAttribute('data-rm-open'), item.getAttribute('data-rm-name'), item.getAttribute('data-rm-acc'));
   } else if (item.hasAttribute('data-rm-details')) {
     openFileDetailsModal(item.getAttribute('data-rm-details'), item.getAttribute('data-rm-acc'), item.getAttribute('data-rm-name'));
+  } else if (item.hasAttribute('data-rm-dl-fig')) {
+    triggerDownloadLocalFig(item.getAttribute('data-rm-dl-fig'), item.getAttribute('data-rm-name'), item.getAttribute('data-rm-acc'));
   } else if (item.hasAttribute('data-rm-folder')) {
     openAssignFolderModal(item.getAttribute('data-rm-folder'), item.getAttribute('data-rm-name'));
   } else if (item.hasAttribute('data-rm-copy')) {
@@ -1809,6 +1825,42 @@ els.oauthSettingsForm.addEventListener('submit', async (e) => {
   }
 });
 
+function triggerDownloadLocalFig(key, name, accountId) {
+  if (window.webkit?.messageHandlers?.figregator) {
+    window.webkit.messageHandlers.figregator.postMessage({
+      action: 'downloadLocalFig',
+      key,
+      name: name || key,
+      accountId: accountId || '',
+    });
+  } else {
+    window.open(`https://www.figma.com/design/${key}`, '_blank');
+    showToast('Open in browser and click File → Save local copy...');
+  }
+}
+
+window.onFigregatorLocalSaved = async (fileName) => {
+  showToast(`Saved local .fig for "${fileName}"`);
+  await fetchState();
+  if (state.detailsTarget && !els.fileDetailsModal.classList.contains('hidden')) {
+    const updated = state.files.find(
+      (f) => f.key === state.detailsTarget.key && f.accountId === state.detailsTarget.accountId
+    );
+    if (updated) renderFileDetailsBody(updated, false);
+  }
+};
+
+function formatLagDuration(ms) {
+  const mins = Math.max(1, Math.floor(ms / 60000));
+  if (mins < 60) return `${mins}m`;
+  const hrs = Math.floor(mins / 60);
+  const remMins = mins % 60;
+  if (hrs < 24) return remMins > 0 ? `${hrs}h ${remMins}m` : `${hrs}h`;
+  const days = Math.floor(hrs / 24);
+  const remHrs = hrs % 24;
+  return remHrs > 0 ? `${days}d ${remHrs}h` : `${days}d`;
+}
+
 // File Details Modal
 function formatFullDate(iso) {
   if (!iso) return '—';
@@ -1860,16 +1912,70 @@ function renderFileDetailsBody(file, loading = false) {
     })
     .join('');
 
+  // Local .fig Sync Status
+  let localSyncHtml = '';
+  if (file && !file.isLocal) {
+    const lc = file.localCopy;
+    const hasLocal = Boolean(lc && file.localCopyExists !== false);
+    if (!hasLocal) {
+      localSyncHtml = `
+        <div class="detail-box" style="grid-column: 1 / -1; display:flex; align-items:center; justify-content:space-between; gap:10px; margin-bottom:14px;">
+          <div>
+            <div class="detail-label">Local .fig Copy</div>
+            <div class="detail-value" style="color:var(--text-muted); font-weight:500;">Not downloaded locally yet</div>
+          </div>
+          <button type="button" class="btn btn-primary" id="detailsDownloadFigBtn">Download .fig</button>
+        </div>
+      `;
+    } else {
+      const remoteTime = new Date(ins.lastModified || file.lastModified || 0).getTime();
+      const localSyncedTime = new Date(lc.syncedRemoteModified || 0).getTime();
+      const behindMs = remoteTime - localSyncedTime;
+      const isSynced = behindMs <= 60_000;
+      const statusBadge = isSynced
+        ? `<span class="triage-pill note" style="background:rgba(34,197,94,0.18);color:#86efac;">Synced ✓</span>`
+        : `<span class="triage-pill urgent">Behind by ${escapeHtml(formatLagDuration(behindMs))}</span>`;
+      localSyncHtml = `
+        <div class="detail-box" style="grid-column: 1 / -1; display:flex; align-items:center; justify-content:space-between; gap:10px; margin-bottom:14px;">
+          <div style="min-width:0;">
+            <div style="display:flex;align-items:center;gap:8px;margin-bottom:4px;">
+              <span class="detail-label" style="margin:0;">Local .fig Copy</span>
+              ${statusBadge}
+            </div>
+            <div class="detail-value" style="font-size:12px;font-weight:500;color:var(--text-muted);">
+              Saved ${formatRelativeTime(lc.savedAt)} · ${formatBytes(lc.sizeBytes)}
+            </div>
+          </div>
+          <div style="display:flex;gap:6px;flex-shrink:0;">
+            <button type="button" class="mini-btn" id="detailsOpenLocalBtn">Open</button>
+            <button type="button" class="btn btn-secondary" style="padding:5px 10px;font-size:11.5px;" id="detailsSyncFigBtn">${isSynced ? 'Re-Sync' : 'Sync .fig'}</button>
+          </div>
+        </div>
+      `;
+    }
+  }
+
   els.fileDetailsBody.innerHTML = `
     <div class="details-grid">
       <div class="detail-box"><div class="detail-label">Created</div><div class="detail-value">${escapeHtml(createdStr)}</div></div>
       <div class="detail-box"><div class="detail-label">Last Modified</div><div class="detail-value">${escapeHtml(modifiedStr)}</div></div>
       <div class="detail-box"><div class="detail-label">Version</div><div class="detail-value">${escapeHtml(versionStr)}</div></div>
       <div class="detail-box"><div class="detail-label">Work Time</div><div class="detail-value">${escapeHtml(hoursStr)}</div></div>
+      ${localSyncHtml}
     </div>
     <div class="sidebar-label" style="padding:0 0 6px;">People (${people.length})</div>
     <div class="people-list">${peopleHtml || '<div class="hint">No people info.</div>'}</div>
   `;
+
+  document.getElementById('detailsDownloadFigBtn')?.addEventListener('click', () => {
+    triggerDownloadLocalFig(file.key, file.name, file.accountId);
+  });
+  document.getElementById('detailsSyncFigBtn')?.addEventListener('click', () => {
+    triggerDownloadLocalFig(file.key, file.name, file.accountId);
+  });
+  document.getElementById('detailsOpenLocalBtn')?.addEventListener('click', () => {
+    if (file.localCopy?.path) openLocalFig(file.localCopy.path, file.name);
+  });
 }
 
 async function refreshFileDetails(key, accountId) {

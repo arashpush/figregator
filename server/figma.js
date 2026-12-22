@@ -308,7 +308,7 @@ export async function syncAccountFiles(account, store) {
     );
   }
 
-  // Replace this account's files in store (preserving lastOpenedAt, insights, & detecting changes)
+  // Replace this account's files in store (preserving lastOpenedAt, insights, localCopy & detecting changes)
   const prevMeta = new Map(
     store.files
       .filter((f) => f.accountId === account.id)
@@ -317,6 +317,7 @@ export async function syncAccountFiles(account, store) {
         {
           lastOpenedAt: f.lastOpenedAt,
           insights: f.insights,
+          localCopy: f.localCopy,
           lastModified: f.lastModified,
           changedSinceLastSync: f.changedSinceLastSync,
         },
@@ -326,6 +327,7 @@ export async function syncAccountFiles(account, store) {
     const prev = prevMeta.get(cf.key);
     if (prev?.lastOpenedAt) cf.lastOpenedAt = prev.lastOpenedAt;
     if (prev?.insights) cf.insights = prev.insights;
+    if (prev?.localCopy) cf.localCopy = prev.localCopy;
     if (
       prev?.lastModified &&
       cf.lastModified &&
