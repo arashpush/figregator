@@ -558,10 +558,11 @@ function renderFiles() {
     els.filesContainer.innerHTML = filtered
       .map((f) => {
         const folderPills = getFileFolderPills(f.key);
+        const collapsedCls = state.hideThumbnails ? 'thumb-collapsed' : '';
         if (f.isLocal) {
-          const localThumbHtml = state.hideThumbnails
-            ? ''
-            : `<div class="file-thumb">
+          return `
+            <div class="file-card" data-open-local="${escapeHtml(f.localPath)}" data-open-name="${escapeHtml(f.name)}">
+              <div class="file-thumb ${collapsedCls}">
                 <div class="thumb-placeholder" style="display:flex;flex-direction:column;align-items:center;gap:6px;">
                   <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="#a855f7" stroke-width="1.6">
                     <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/>
@@ -569,32 +570,28 @@ function renderFiles() {
                   <span style="font-size:11px;color:#d8b4fe">${formatBytes(f.sizeBytes)}</span>
                 </div>
                 <span class="open-badge">Open .fig ↗</span>
-              </div>`;
-          return `
-            <div class="file-card" data-open-local="${escapeHtml(f.localPath)}" data-open-name="${escapeHtml(f.name)}">
-              ${localThumbHtml}
+              </div>
               <div class="file-body">
-                <div class="file-title-row">
-                  <div class="file-name">${escapeHtml(f.name)}</div>
-                  <div class="file-actions-inline">
-                    <button class="card-action-btn" data-assign-folder="${escapeHtml(f.key)}" data-file-name="${escapeHtml(f.name)}" data-tip="Add to folder">${folderPlusSvg}</button>
-                    <button class="card-action-btn" data-reveal-local="${escapeHtml(f.localPath)}" data-tip="Show in Finder">${folderSvg}</button>
-                  </div>
-                </div>
+                <div class="file-name">${escapeHtml(f.name)}</div>
                 <div class="file-path">${escapeHtml(f.teamName)} › ${escapeHtml(f.projectName)}</div>
                 ${folderPills}
                 <div class="file-footer">
                   <span class="local-badge">LOCAL .FIG</span>
-                  <span>${formatRelativeTime(f.lastOpenedAt || f.lastModified)}</span>
+                  <span class="time-upper">${formatRelativeTime(f.lastOpenedAt || f.lastModified)}</span>
+                </div>
+                <div class="file-actions-bar">
+                  <button class="card-action-btn" data-assign-folder="${escapeHtml(f.key)}" data-file-name="${escapeHtml(f.name)}" data-tip="Add to folder">${folderPlusSvg}</button>
+                  <button class="card-action-btn" data-reveal-local="${escapeHtml(f.localPath)}" data-tip="Show in Finder">${folderSvg}</button>
                 </div>
               </div>
             </div>
           `;
         }
 
-        const thumb = f.thumbnailUrl
-          ? `<img src="${escapeHtml(f.thumbnailUrl)}" alt="${escapeHtml(f.name)}" loading="lazy" />`
-          : `<div class="thumb-placeholder">No Preview</div>`;
+        const thumb =
+          !state.hideThumbnails && f.thumbnailUrl
+            ? `<img src="${escapeHtml(f.thumbnailUrl)}" alt="${escapeHtml(f.name)}" loading="lazy" />`
+            : `<div class="thumb-placeholder">No Preview</div>`;
         const acctImg = f.accountImg
           ? `<img src="${escapeHtml(f.accountImg)}" alt="" />`
           : `<span class="pill-dot" style="background:var(--accent)"></span>`;
@@ -603,28 +600,16 @@ function renderFiles() {
             ? `<button class="card-action-btn danger" data-remove-file="${escapeHtml(f.key)}" data-account-id="${escapeHtml(f.accountId)}" data-tip="Remove">${trashSvg}</button>`
             : '';
         const changedBadge = f.changedSinceLastSync ? `<span class="changed-dot">Updated</span>` : '';
-        const thumbSection = state.hideThumbnails
-          ? ''
-          : `<div class="file-thumb">
-              ${thumb}
-              ${changedBadge}
-              <span class="open-badge">Open in Figma ↗</span>
-            </div>`;
 
         return `
           <div class="file-card" data-open-key="${escapeHtml(f.key)}" data-account-id="${escapeHtml(f.accountId)}" data-open-name="${escapeHtml(f.name)}">
-            ${thumbSection}
+            <div class="file-thumb ${collapsedCls}">
+              ${thumb}
+              ${changedBadge}
+              <span class="open-badge">Open in Figma ↗</span>
+            </div>
             <div class="file-body">
-              <div class="file-title-row">
-                <div class="file-name">${escapeHtml(f.name)}</div>
-                <div class="file-actions-inline">
-                  <button class="card-action-btn" data-inspect-file="${escapeHtml(f.key)}" data-account-id="${escapeHtml(f.accountId)}" data-file-name="${escapeHtml(f.name)}" data-tip="Details">${infoSvg}</button>
-                  <button class="card-action-btn" data-assign-folder="${escapeHtml(f.key)}" data-file-name="${escapeHtml(f.name)}" data-tip="Add to folder">${folderPlusSvg}</button>
-                  <button class="card-action-btn" data-copy-link="https://www.figma.com/design/${escapeHtml(f.key)}" data-tip="Copy link">${copySvg}</button>
-                  <a class="card-action-btn" href="https://www.figma.com/design/${escapeHtml(f.key)}" target="_blank" rel="noreferrer" data-tip="Open in browser" onclick="event.stopPropagation()">${extSvg}</a>
-                  ${removeBtn}
-                </div>
-              </div>
+              <div class="file-name">${escapeHtml(f.name)}</div>
               <div class="file-path">${escapeHtml(f.teamName)} › ${escapeHtml(f.projectName)}</div>
               ${folderPills}
               <div class="file-footer">
@@ -632,7 +617,14 @@ function renderFiles() {
                   ${acctImg}
                   <span>${escapeHtml(f.accountHandle)}</span>
                 </div>
-                <span>${formatRelativeTime(f.lastOpenedAt || f.lastModified)}</span>
+                <span class="time-upper">${formatRelativeTime(f.lastOpenedAt || f.lastModified)}</span>
+              </div>
+              <div class="file-actions-bar">
+                <button class="card-action-btn" data-inspect-file="${escapeHtml(f.key)}" data-account-id="${escapeHtml(f.accountId)}" data-file-name="${escapeHtml(f.name)}" data-tip="Details">${infoSvg}</button>
+                <button class="card-action-btn" data-assign-folder="${escapeHtml(f.key)}" data-file-name="${escapeHtml(f.name)}" data-tip="Add to folder">${folderPlusSvg}</button>
+                <button class="card-action-btn" data-copy-link="https://www.figma.com/design/${escapeHtml(f.key)}" data-tip="Copy link">${copySvg}</button>
+                <a class="card-action-btn" href="https://www.figma.com/design/${escapeHtml(f.key)}" target="_blank" rel="noreferrer" data-tip="Open in browser" onclick="event.stopPropagation()">${extSvg}</a>
+                ${removeBtn}
               </div>
             </div>
           </div>
@@ -649,8 +641,8 @@ function renderFiles() {
               <div class="file-name">${escapeHtml(f.name)}</div>
               <div class="file-path">${escapeHtml(f.teamName)} › ${escapeHtml(f.projectName)}</div>
               <div class="account-pill"><span class="local-badge">LOCAL .FIG</span></div>
-              <div style="color:var(--text-muted);font-size:11px">${formatRelativeTime(f.lastOpenedAt || f.lastModified)}</div>
-              <div class="file-actions-inline" style="justify-content:flex-end;">
+              <div class="time-upper" style="color:var(--text-muted)">${formatRelativeTime(f.lastOpenedAt || f.lastModified)}</div>
+              <div style="display:flex;justify-content:flex-end;gap:6px;">
                 <button class="mini-btn" data-assign-folder="${escapeHtml(f.key)}" data-file-name="${escapeHtml(f.name)}">Folder</button>
                 <button class="mini-btn" data-reveal-local="${escapeHtml(f.localPath)}">Finder</button>
               </div>
@@ -672,8 +664,8 @@ function renderFiles() {
             <div class="file-name">${escapeHtml(f.name)}</div>
             <div class="file-path">${escapeHtml(f.teamName)} › ${escapeHtml(f.projectName)}</div>
             <div class="account-pill"><span>${escapeHtml(f.accountHandle)}</span></div>
-            <div style="color:var(--text-muted);font-size:11px">${formatRelativeTime(f.lastOpenedAt || f.lastModified)}</div>
-            <div class="file-actions-inline" style="justify-content:flex-end;">
+            <div class="time-upper" style="color:var(--text-muted)">${formatRelativeTime(f.lastOpenedAt || f.lastModified)}</div>
+            <div style="display:flex;justify-content:flex-end;gap:6px;">
               <button class="mini-btn" data-inspect-file="${escapeHtml(f.key)}" data-account-id="${escapeHtml(f.accountId)}" data-file-name="${escapeHtml(f.name)}">Details</button>
               <button class="mini-btn" data-assign-folder="${escapeHtml(f.key)}" data-file-name="${escapeHtml(f.name)}">Folder</button>
               <button class="mini-btn" data-copy-link="https://www.figma.com/design/${escapeHtml(f.key)}">Copy</button>
@@ -736,7 +728,7 @@ function renderCommentsInbox() {
                       <strong>${escapeHtml(c.user?.handle || 'User')}</strong>
                       ${triageHtml}
                     </div>
-                    <span class="comment-meta">${formatRelativeTime(c.createdAt)}</span>
+                    <span class="comment-meta time-upper">${formatRelativeTime(c.createdAt)}</span>
                   </div>
                   ${shortNoteHtml}
                   <div class="comment-msg">${escapeHtml(c.message)}</div>
@@ -1531,7 +1523,15 @@ els.toggleImagesBtn.addEventListener('click', () => {
   state.hideThumbnails = !state.hideThumbnails;
   localStorage.setItem('figregator_hide_thumbs', state.hideThumbnails ? '1' : '0');
   applyThumbnailsToggle();
-  renderFiles();
+  const thumbs = els.filesContainer.querySelectorAll('.file-thumb');
+  if (thumbs.length > 0 && state.viewMode === 'grid') {
+    thumbs.forEach((t) => t.classList.toggle('thumb-collapsed', state.hideThumbnails));
+    if (!state.hideThumbnails) {
+      setTimeout(() => renderFiles(), 260);
+    }
+  } else {
+    renderFiles();
+  }
 });
 
 // Custom Capsule Dropdown
