@@ -1,0 +1,13 @@
+{
+  "name": "figregator",
+  "version": "1.0.0",
+  "description": "Figregator — Multi-account Figma file aggregator & macOS launcher",
+  "type": "module",
+  "scripts": {
+    "dev": "node server/index.js",
+    "start": "node server/index.js"
+  },
+  "dependencies": {
+    "express": "^4.21.2"
+  }
+}

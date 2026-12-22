@@ -1,0 +1,6 @@
+node_modules/
+data/
+.env
+Figregator.app/
+*.iconset/
+icon-1024.png
