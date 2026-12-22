@@ -55,11 +55,18 @@
       <div class="sidebar-section">
         <div class="sidebar-header-row">
           <span class="sidebar-label">Folders</span>
-          <button class="icon-ghost-btn" id="openCreateFolderBtn" title="New Folder">
-            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2">
-              <path d="M12 5v14M5 12h14"/>
-            </svg>
-          </button>
+          <div style="display:flex;gap:2px;">
+            <button class="icon-ghost-btn" id="aiSuggestFoldersBtn" title="AI Auto-Group Files into Folders">
+              <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                <path d="M12 3l1.9 5.8L20 10.7l-5 3.9 1.8 5.9L12 17l-4.8 3.5L9 14.6l-5-3.9 6.1-1.9z"/>
+              </svg>
+            </button>
+            <button class="icon-ghost-btn" id="openCreateFolderBtn" title="New Folder">
+              <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2">
+                <path d="M12 5v14M5 12h14"/>
+              </svg>
+            </button>
+          </div>
         </div>
         <div id="foldersList" class="folders-list"></div>
       </div>
@@ -74,11 +81,6 @@
           </button>
         </div>
         <div id="accountsList" class="accounts-list"></div>
-      </div>
-
-      <div class="sidebar-hint">
-        <span>Quick Launcher</span>
-        <kbd>⌥ Space</kbd>
       </div>
     </aside>
 
@@ -96,6 +98,11 @@
             placeholder="Search files, folders, comments... (⌘K)"
             autocomplete="off"
           />
+          <button class="ai-search-btn" id="aiSearchBtn" title="AI Semantic Search">
+            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <path d="M12 3l1.9 5.8L20 10.7l-5 3.9 1.8 5.9L12 17l-4.8 3.5L9 14.6l-5-3.9 6.1-1.9z"/>
+            </svg>
+          </button>
           <button class="clear-search hidden" id="clearSearchBtn" title="Clear search">
             <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2">
               <path d="M18 6 6 18M6 6l12 12"/>
@@ -315,9 +322,28 @@
       </div>
       <p class="hint">Ready to paste into Slack, Notion, or Linear.</p>
       <textarea id="handoffMarkdown" class="text-input" rows="8" readonly style="font-family: ui-monospace, Menlo, monospace; font-size: 12px;"></textarea>
+      <div class="modal-actions" style="justify-content: space-between;">
+        <button type="button" class="btn btn-secondary" id="aiHandoffBtn">✨ AI Release Notes</button>
+        <div style="display:flex;gap:8px;">
+          <button type="button" class="btn btn-ghost" data-close="handoffModal">Close</button>
+          <button type="button" class="btn btn-primary" id="copyHandoffBtn">Copy Markdown</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- AI Folder Suggestions Modal -->
+  <div class="modal-backdrop hidden" id="aiFoldersModal">
+    <div class="modal" style="max-width: 480px;">
+      <div class="modal-header">
+        <h2>AI Folder Suggestions</h2>
+        <button class="icon-ghost-btn" data-close="aiFoldersModal">✕</button>
+      </div>
+      <p class="hint">Suggested project folders based on your files across all accounts.</p>
+      <div id="aiFoldersList" class="sources-list" style="max-height: 280px;"></div>
       <div class="modal-actions">
-        <button type="button" class="btn btn-ghost" data-close="handoffModal">Close</button>
-        <button type="button" class="btn btn-primary" id="copyHandoffBtn">Copy Markdown</button>
+        <button type="button" class="btn btn-ghost" data-close="aiFoldersModal">Close</button>
+        <button type="button" class="btn btn-primary" id="applyAiFoldersBtn">Create All Folders</button>
       </div>
     </div>
   </div>
@@ -345,12 +371,51 @@
         <button class="icon-ghost-btn" data-close="settingsModal">✕</button>
       </div>
       <div class="tabs" id="settingsTabs">
-        <button class="tab-btn active" data-settings-tab="settingsLocalTab">Local .fig</button>
+        <button class="tab-btn active" data-settings-tab="settingsAiTab">AI</button>
+        <button class="tab-btn" data-settings-tab="settingsLocalTab">Local .fig</button>
         <button class="tab-btn" data-settings-tab="settingsOAuthTab">OAuth 2.0</button>
         <button class="tab-btn" data-settings-tab="settingsAboutTab">About</button>
       </div>
 
-      <div id="settingsLocalTab" class="settings-pane">
+      <div id="settingsAiTab" class="settings-pane">
+        <p class="hint">
+          Choose <strong>Apple Intelligence</strong> (free, on-device) or connect a free/paid API key for AI comment grading, smart folder grouping, semantic search, and handoff notes.
+        </p>
+        <form id="aiSettingsForm">
+          <label class="field-label">AI Provider</label>
+          <select id="aiProviderSelect" class="text-input">
+            <option value="apple">Apple Intelligence (On-Device · Free)</option>
+            <option value="gemini">Google Gemini (Free / Paid API Key)</option>
+            <option value="groq">Groq (Free / Paid API Key)</option>
+            <option value="openrouter">OpenRouter (Free &amp; Paid Models)</option>
+            <option value="openai">OpenAI (Paid API Key)</option>
+            <option value="anthropic">Anthropic Claude (Paid API Key)</option>
+            <option value="custom">Custom / Local Ollama (OpenAI-Compatible)</option>
+          </select>
+
+          <div id="aiApiKeyWrap">
+            <label class="field-label">API Key</label>
+            <input type="password" id="aiApiKeyInput" class="text-input" placeholder="Paste API key (kept local)" />
+          </div>
+
+          <div id="aiCustomUrlWrap" class="hidden">
+            <label class="field-label">Base URL</label>
+            <input type="text" id="aiCustomUrlInput" class="text-input" placeholder="http://localhost:11434/v1" />
+          </div>
+
+          <div id="aiModelWrap">
+            <label class="field-label">Model (optional — leave blank for smart default)</label>
+            <input type="text" id="aiModelInput" class="text-input" placeholder="e.g. gemini-2.5-flash, gpt-4o-mini" />
+          </div>
+
+          <div class="modal-actions" style="justify-content: space-between;">
+            <button type="button" class="btn btn-secondary" id="testAiBtn">Test AI</button>
+            <button type="submit" class="btn btn-primary">Save AI Settings</button>
+          </div>
+        </form>
+      </div>
+
+      <div id="settingsLocalTab" class="settings-pane hidden">
         <p class="hint">
           Watch Mac folders containing <code>.fig</code> files saved via Figma's <strong>Save local copy</strong>.
         </p>
@@ -392,10 +457,17 @@
             <div style="font-size:12px;color:var(--text-muted);" id="aboutVersionLabel">Version 1.0.0 · macOS</div>
           </div>
         </div>
-        <p class="hint">
-          <strong>Figregator</strong> brings all your Figma accounts, teams, projects, comments, and local <code>.fig</code>
-          files into one calm macOS workspace.
+        <p class="hint" style="margin-bottom:12px;">
+          <strong>Figregator</strong> (Figma + Aggregator) unifies all your Figma accounts and local backups into one calm, fast macOS workspace.
         </p>
+        <div class="about-features-list">
+          <div>• <strong>Multi-Account Hub:</strong> Connect unlimited personal &amp; work Figma accounts (PAT or OAuth 2.0) and search everything in one place.</div>
+          <div>• <strong>Smart Link Auto-Detection:</strong> Paste any Team, Project, or Draft URL and Figregator detects which account owns it.</div>
+          <div>• <strong>Colored Cross-Account Folders:</strong> Group files from different accounts &amp; local <code>.fig</code> backups into custom colored folders and export Markdown Handoff Packs.</div>
+          <div>• <strong>Unified Comments Inbox &amp; AI Triage:</strong> Collect unresolved comments across all accounts, grade priorities with AI (Apple Intelligence / Gemini / Groq / OpenAI / Claude), and jump straight to the node in Figma.</div>
+          <div>• <strong>Local <code>.fig</code> Manager:</strong> Watch Mac folders for saved <code>.fig</code> copies and open them in Figma or Finder.</div>
+          <div>• <strong>Activity Radar &amp; Clipboard Auto-Catch:</strong> Spot updated files since your last sync and auto-detect copied Figma links.</div>
+        </div>
         <div class="sources-list" style="margin-bottom: 14px;">
           <div class="source-item">
             <span style="color:var(--text-muted)">GitHub</span>

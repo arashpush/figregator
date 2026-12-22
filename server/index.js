@@ -19,6 +19,7 @@ import {
   parseMultipleFigmaInputs,
   syncAccountFiles,
 } from './figma.js';
+import { callAI, extractJSON } from './ai.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const PUBLIC_DIR = path.join(__dirname, '..', 'public');
@@ -127,12 +128,178 @@ app.get('/api/state', (_req, res) => {
     repoUrl: REPO_URL,
     oauthConfigured: oauth.configured,
     oauthClientId: oauth.clientId,
+    aiConfig: {
+      provider: store.aiConfig?.provider || 'apple',
+      hasApiKey: Boolean(store.aiConfig?.apiKey),
+      model: store.aiConfig?.model || '',
+      customBaseUrl: store.aiConfig?.customBaseUrl || '',
+    },
     localFolders: store.localFolders || [],
     folders: store.folders || [],
     commentsCache: store.commentsCache || [],
     accounts: store.accounts.map(sanitizeAccount),
     files: [...store.files, ...localFiles],
   });
+});
+
+// Save AI provider & API key settings
+app.post('/api/settings/ai', (req, res) => {
+  const { provider, apiKey, model, customBaseUrl } = req.body || {};
+  const store = loadStore();
+  store.aiConfig = {
+    provider: String(provider || 'apple').trim(),
+    apiKey: apiKey !== undefined && apiKey !== '' ? String(apiKey).trim() : (store.aiConfig?.apiKey || ''),
+    model: String(model || '').trim(),
+    customBaseUrl: String(customBaseUrl || '').trim(),
+  };
+  if (apiKey === '') {
+    // Allow clearing key only if explicitly switched or cleared via clearApiKey
+  }
+  saveStore(store);
+  res.json({ ok: true });
+});
+
+app.post('/api/settings/ai/test', async (_req, res) => {
+  const store = loadStore();
+  try {
+    const reply = await callAI('Reply with only: Connected OK', store.aiConfig);
+    res.json({ ok: true, reply });
+  } catch (err) {
+    res.status(400).json({ error: err.message });
+  }
+});
+
+// AI Comment Triage & Priority Grading
+app.post('/api/ai/triage-comments', async (_req, res) => {
+  const store = loadStore();
+  const comments = store.commentsCache || [];
+  if (comments.length === 0) {
+    return res.status(400).json({ error: 'No comments in inbox. Refresh comments first.' });
+  }
+
+  const subset = comments.slice(0, 40).map((c) => ({
+    id: c.id,
+    file: c.fileName,
+    author: c.user?.handle,
+    message: c.message,
+  }));
+
+  const prompt = `You are a senior product design lead triaging Figma comments.
+For each comment below, return a JSON object with:
+1. "summary": a 1-sentence overall summary of all comments.
+2. "items": array of { "id": string, "priority": "urgent" | "action" | "feedback" | "note", "category": "UI" | "Copy" | "Bug" | "Approval" | "Question", "shortNote": string (max 8 words) }.
+Return ONLY valid JSON.
+
+Comments:
+${JSON.stringify(subset)}`;
+
+  try {
+    const raw = await callAI(prompt, store.aiConfig);
+    const parsed = extractJSON(raw);
+    const map = new Map((parsed.items || []).map((i) => [String(i.id), i]));
+    for (const c of store.commentsCache) {
+      const t = map.get(String(c.id));
+      if (t) {
+        c.triage = {
+          priority: ['urgent', 'action', 'feedback', 'note'].includes(t.priority) ? t.priority : 'feedback',
+          category: t.category || 'Feedback',
+          shortNote: t.shortNote || '',
+        };
+      }
+    }
+    saveStore(store);
+    res.json({ ok: true, summary: parsed.summary || '', comments: store.commentsCache });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// AI Smart Folder Suggestions across all accounts & local .fig
+app.post('/api/ai/suggest-folders', async (_req, res) => {
+  const store = loadStore();
+  const localFiles = scanLocalFigFiles(store.localFolders);
+  const allFiles = [...store.files, ...localFiles];
+  if (allFiles.length === 0) {
+    return res.status(400).json({ error: 'No files available to group.' });
+  }
+
+  const compact = allFiles.slice(0, 80).map((f) => ({
+    key: f.key,
+    name: f.name,
+    account: f.accountHandle,
+    project: f.projectName,
+  }));
+
+  const prompt = `Group these Figma files into 2 to 6 clean project folders/categories based on their names and projects.
+Return ONLY valid JSON: { "folders": [ { "name": string, "color": "#0d99ff" | "#a855f7" | "#22c55e" | "#f24e1e" | "#f59e0b" | "#ec4899" | "#14b8a6", "fileKeys": string[] } ] }.
+Files:
+${JSON.stringify(compact)}`;
+
+  try {
+    const raw = await callAI(prompt, store.aiConfig);
+    const parsed = extractJSON(raw);
+    res.json({ ok: true, suggestions: Array.isArray(parsed.folders) ? parsed.folders : [] });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// AI Folder Handoff / Release Notes
+app.post('/api/ai/folder-handoff/:folderId', async (req, res) => {
+  const { folderId } = req.params;
+  const store = loadStore();
+  const folder = (store.folders || []).find((f) => f.id === folderId);
+  if (!folder) return res.status(404).json({ error: 'Folder not found.' });
+
+  const localFiles = scanLocalFigFiles(store.localFolders);
+  const allFiles = [...store.files, ...localFiles];
+  const keySet = new Set(folder.fileKeys || []);
+  const matched = allFiles.filter((f) => keySet.has(f.key));
+  const comments = (store.commentsCache || []).filter((c) => keySet.has(c.fileKey)).slice(0, 20);
+
+  const prompt = `Write a concise, professional Markdown Design Handoff & Status Summary for the project folder "${folder.name}".
+Include file links (https://www.figma.com/design/<key> for cloud files), current status, and key open feedback if any.
+Files: ${JSON.stringify(matched.map((f) => ({ name: f.name, key: f.key, isLocal: f.isLocal, account: f.accountHandle, lastModified: f.lastModified })))}
+Open comments: ${JSON.stringify(comments.map((c) => ({ file: c.fileName, message: c.message })))}`;
+
+  try {
+    const markdown = await callAI(prompt, store.aiConfig);
+    res.json({ ok: true, markdown });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// AI Semantic Search across files, folders & comments
+app.post('/api/ai/search', async (req, res) => {
+  const { query } = req.body || {};
+  const q = String(query || '').trim();
+  if (!q) return res.status(400).json({ error: 'Query is required.' });
+
+  const store = loadStore();
+  const localFiles = scanLocalFigFiles(store.localFolders);
+  const allFiles = [...store.files, ...localFiles];
+  const compact = allFiles.slice(0, 100).map((f) => ({
+    key: f.key,
+    name: f.name,
+    team: f.teamName,
+    project: f.projectName,
+    account: f.accountHandle,
+  }));
+
+  const prompt = `Match the user's search intent against these Figma files (query may be in Persian or English).
+Query: "${q}"
+Return ONLY valid JSON: { "keys": string[] } ordered from best match to least match.
+Files:
+${JSON.stringify(compact)}`;
+
+  try {
+    const raw = await callAI(prompt, store.aiConfig);
+    const parsed = extractJSON(raw);
+    res.json({ ok: true, keys: Array.isArray(parsed.keys) ? parsed.keys : [] });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
 });
 
 // Clear "changedSinceLastSync" radar flags

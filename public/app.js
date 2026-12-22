@@ -8,6 +8,7 @@ const state = {
   commentsCache: [],
   oauthConfigured: false,
   oauthClientId: '',
+  aiConfig: { provider: 'apple', hasApiKey: false, model: '', customBaseUrl: '' },
   activeTab: 'files', // 'files' | 'comments'
   selectedAccountId: 'all',
   selectedFolderId: 'all',
@@ -22,6 +23,11 @@ const state = {
   detailsTarget: null,
   clipboardUrl: '',
   onlyRadarChanged: false,
+  commentPriorityFilter: 'all',
+  commentTriageSummary: '',
+  aiSearchKeys: null,
+  activeHandoffFolderId: null,
+  suggestedFolders: [],
 };
 
 const els = {
@@ -147,6 +153,7 @@ async function fetchState() {
   state.commentsCache = data.commentsCache || [];
   state.oauthConfigured = Boolean(data.oauthConfigured);
   state.oauthClientId = data.oauthClientId || '';
+  state.aiConfig = data.aiConfig || { provider: 'apple', hasApiKey: false, model: '', customBaseUrl: '' };
   render();
 }
 
@@ -204,17 +211,24 @@ function getFilteredFiles() {
       if (now - mod > 7 * 24 * 60 * 60 * 1000) return false;
     }
 
-    if (!q) return true;
-    return (
-      (f.name || '').toLowerCase().includes(q) ||
-      (f.projectName || '').toLowerCase().includes(q) ||
-      (f.teamName || '').toLowerCase().includes(q) ||
-      (f.accountHandle || '').toLowerCase().includes(q) ||
-      (f.accountEmail || '').toLowerCase().includes(q)
-    );
+    if (state.aiSearchKeys) {
+      if (!state.aiSearchKeys.includes(f.key)) return false;
+    } else if (q) {
+      const matched =
+        (f.name || '').toLowerCase().includes(q) ||
+        (f.projectName || '').toLowerCase().includes(q) ||
+        (f.teamName || '').toLowerCase().includes(q) ||
+        (f.accountHandle || '').toLowerCase().includes(q) ||
+        (f.accountEmail || '').toLowerCase().includes(q);
+      if (!matched) return false;
+    }
+    return true;
   });
 
-  if (state.sortBy === 'name') {
+  if (state.aiSearchKeys) {
+    const order = new Map(state.aiSearchKeys.map((k, i) => [k, i]));
+    list.sort((a, b) => (order.get(a.key) ?? 999) - (order.get(b.key) ?? 999));
+  } else if (state.sortBy === 'name') {
     list.sort((a, b) => (a.name || '').localeCompare(b.name || ''));
   } else if (state.sortBy === 'modified' || state.sortBy === 'today' || state.sortBy === 'week') {
     list.sort((a, b) => new Date(b.lastModified || 0) - new Date(a.lastModified || 0));
@@ -633,11 +647,15 @@ function renderCommentsInbox() {
     if (state.selectedAccountId !== 'all' && state.selectedAccountId !== 'local' && c.accountId !== state.selectedAccountId) {
       return false;
     }
+    if (state.commentPriorityFilter !== 'all') {
+      if ((c.triage?.priority || '') !== state.commentPriorityFilter) return false;
+    }
     if (!q) return true;
     return (
       (c.message || '').toLowerCase().includes(q) ||
       (c.fileName || '').toLowerCase().includes(q) ||
-      (c.user?.handle || '').toLowerCase().includes(q)
+      (c.user?.handle || '').toLowerCase().includes(q) ||
+      (c.triage?.shortNote || '').toLowerCase().includes(q)
     );
   });
 
@@ -649,14 +667,25 @@ function renderCommentsInbox() {
             const avatar = c.user?.imgUrl
               ? `<img class="avatar" src="${escapeHtml(c.user.imgUrl)}" alt="" />`
               : `<div class="avatar">${escapeHtml((c.user?.handle || 'U')[0].toUpperCase())}</div>`;
+            const triageHtml = c.triage
+              ? `<span class="triage-pill ${escapeHtml(c.triage.priority)}">${escapeHtml(c.triage.priority)}</span>
+                 <span class="insight-pill" style="font-size:10.5px;">${escapeHtml(c.triage.category)}</span>`
+              : '';
+            const shortNoteHtml = c.triage?.shortNote
+              ? `<div style="font-size:11.5px;color:#c4b5fd;margin-bottom:4px;">AI: ${escapeHtml(c.triage.shortNote)}</div>`
+              : '';
             return `
               <div class="comment-card" data-comment-key="${escapeHtml(c.fileKey)}" data-comment-acc="${escapeHtml(c.accountId)}" data-comment-node="${escapeHtml(c.nodeId)}" data-comment-file="${escapeHtml(c.fileName)}">
                 ${avatar}
                 <div class="comment-body">
                   <div class="comment-top">
-                    <strong>${escapeHtml(c.user?.handle || 'User')}</strong>
+                    <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
+                      <strong>${escapeHtml(c.user?.handle || 'User')}</strong>
+                      ${triageHtml}
+                    </div>
                     <span class="comment-meta">${formatRelativeTime(c.createdAt)}</span>
                   </div>
+                  ${shortNoteHtml}
                   <div class="comment-msg">${escapeHtml(c.message)}</div>
                   <div class="comment-meta">${escapeHtml(c.fileName)} · ${escapeHtml(c.accountHandle)}</div>
                 </div>
@@ -665,16 +694,60 @@ function renderCommentsInbox() {
           })
           .join('');
 
+  const priorities = ['all', 'urgent', 'action', 'feedback', 'note'];
+  const filterPillsHtml = priorities
+    .map((p) => {
+      const label = p === 'all' ? 'All' : p.charAt(0).toUpperCase() + p.slice(1);
+      const active = state.commentPriorityFilter === p ? 'btn-primary' : 'mini-btn';
+      return `<button class="${active}" style="padding:4px 10px;font-size:11px;border-radius:999px;" data-comment-priority="${p}">${label}</button>`;
+    })
+    .join('');
+
+  const summaryHtml = state.commentTriageSummary
+    ? `<div class="triage-summary-box">✨ <strong>AI Summary:</strong> ${escapeHtml(state.commentTriageSummary)}</div>`
+    : '';
+
   els.commentsContainer.innerHTML = `
     <div class="comments-header">
       <div>
         <div style="font-size:16px;font-weight:600;">Comments Inbox (${filtered.length})</div>
         <div style="font-size:11.5px;color:var(--text-muted);">Click any comment to jump straight to that frame in Figma Mac app.</div>
       </div>
-      <button class="btn btn-secondary" id="refreshCommentsBtn">Refresh Comments</button>
+      <div style="display:flex;gap:8px;">
+        <button class="btn btn-secondary" id="aiTriageCommentsBtn">✨ AI Triage</button>
+        <button class="btn btn-secondary" id="refreshCommentsBtn">Refresh</button>
+      </div>
     </div>
+    ${summaryHtml}
+    <div class="triage-filter-row">${filterPillsHtml}</div>
     ${rowsHtml}
   `;
+
+  document.querySelectorAll('[data-comment-priority]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      state.commentPriorityFilter = btn.getAttribute('data-comment-priority');
+      renderCommentsInbox();
+    });
+  });
+
+  document.getElementById('aiTriageCommentsBtn')?.addEventListener('click', async () => {
+    const btn = document.getElementById('aiTriageCommentsBtn');
+    btn.disabled = true;
+    btn.textContent = 'Analyzing...';
+    try {
+      const res = await fetch('/api/ai/triage-comments', { method: 'POST' });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || 'AI Triage failed');
+      state.commentTriageSummary = data.summary || '';
+      showToast('Comments graded with AI');
+      await fetchState();
+    } catch (err) {
+      showToast(err.message, true);
+    } finally {
+      btn.disabled = false;
+      btn.textContent = '✨ AI Triage';
+    }
+  });
 
   document.getElementById('refreshCommentsBtn')?.addEventListener('click', async () => {
     const btn = document.getElementById('refreshCommentsBtn');
@@ -725,12 +798,37 @@ window.openModal = function openModal(id) {
   }
   if (id === 'settingsModal') {
     renderLocalFoldersList();
+    syncAiSettingsUI();
     els.oauthClientIdInput.value = state.oauthClientId || '';
     els.callbackUrlPreview.textContent = `${window.location.origin}/api/auth/figma/callback`;
     document.getElementById('aboutVersionLabel').textContent = `Version ${state.version} · macOS`;
     document.getElementById('aboutRepoLink').href = state.repoUrl;
   }
 };
+
+function syncAiSettingsUI() {
+  const sel = document.getElementById('aiProviderSelect');
+  const keyWrap = document.getElementById('aiApiKeyWrap');
+  const urlWrap = document.getElementById('aiCustomUrlWrap');
+  const modelWrap = document.getElementById('aiModelWrap');
+  const keyInput = document.getElementById('aiApiKeyInput');
+  const modelInput = document.getElementById('aiModelInput');
+  const urlInput = document.getElementById('aiCustomUrlInput');
+
+  sel.value = state.aiConfig?.provider || 'apple';
+  modelInput.value = state.aiConfig?.model || '';
+  urlInput.value = state.aiConfig?.customBaseUrl || '';
+  keyInput.placeholder = state.aiConfig?.hasApiKey ? '•••••••• (saved — paste to replace)' : 'Paste API key (kept local)';
+
+  const updateVisibility = () => {
+    const p = sel.value;
+    keyWrap.classList.toggle('hidden', p === 'apple');
+    urlWrap.classList.toggle('hidden', p !== 'custom');
+    modelWrap.classList.toggle('hidden', p === 'apple');
+  };
+  updateVisibility();
+  sel.onchange = updateVisibility;
+}
 
 function closeModal(id) {
   document.getElementById(id).classList.add('hidden');
@@ -751,6 +849,7 @@ window.openLocalFoldersModal = function openLocalFoldersModal() {
 };
 
 window.openHandoffModal = async function openHandoffModal(folderId) {
+  state.activeHandoffFolderId = folderId;
   const res = await fetch(`/api/folders/${encodeURIComponent(folderId)}/handoff`);
   const data = await res.json();
   if (!res.ok) return showToast(data.error || 'Failed to generate handoff', true);
@@ -798,8 +897,157 @@ function renderAccountSources(acc) {
 // Event Listeners
 document.getElementById('openAddAccountBtn').addEventListener('click', () => openModal('addAccountModal'));
 document.getElementById('openSettingsBtn').addEventListener('click', () => {
-  switchSettingsTab('settingsLocalTab');
+  switchSettingsTab('settingsAiTab');
   openModal('settingsModal');
+});
+
+// AI Settings Form & Test
+document.getElementById('aiSettingsForm').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const payload = {
+    provider: document.getElementById('aiProviderSelect').value,
+    apiKey: document.getElementById('aiApiKeyInput').value,
+    model: document.getElementById('aiModelInput').value,
+    customBaseUrl: document.getElementById('aiCustomUrlInput').value,
+  };
+  const res = await fetch('/api/settings/ai', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+  });
+  if (res.ok) {
+    document.getElementById('aiApiKeyInput').value = '';
+    showToast('AI settings saved');
+    await fetchState();
+  }
+});
+
+document.getElementById('testAiBtn').addEventListener('click', async () => {
+  const btn = document.getElementById('testAiBtn');
+  btn.disabled = true;
+  btn.textContent = 'Testing...';
+  try {
+    // Save current selections first
+    await fetch('/api/settings/ai', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        provider: document.getElementById('aiProviderSelect').value,
+        apiKey: document.getElementById('aiApiKeyInput').value,
+        model: document.getElementById('aiModelInput').value,
+        customBaseUrl: document.getElementById('aiCustomUrlInput').value,
+      }),
+    });
+    const res = await fetch('/api/settings/ai/test', { method: 'POST' });
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.error || 'AI test failed');
+    showToast(`AI Connected: ${data.reply}`);
+  } catch (err) {
+    showToast(err.message, true);
+  } finally {
+    btn.disabled = false;
+    btn.textContent = 'Test AI';
+  }
+});
+
+// AI Folder Handoff
+document.getElementById('aiHandoffBtn').addEventListener('click', async () => {
+  if (!state.activeHandoffFolderId) return;
+  const btn = document.getElementById('aiHandoffBtn');
+  btn.disabled = true;
+  btn.textContent = 'Generating...';
+  try {
+    const res = await fetch(`/api/ai/folder-handoff/${encodeURIComponent(state.activeHandoffFolderId)}`, { method: 'POST' });
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.error || 'AI Handoff failed');
+    els.handoffMarkdown.value = data.markdown;
+    showToast('AI Release Notes generated');
+  } catch (err) {
+    showToast(err.message, true);
+  } finally {
+    btn.disabled = false;
+    btn.textContent = '✨ AI Release Notes';
+  }
+});
+
+// AI Smart Auto-Group Folders
+document.getElementById('aiSuggestFoldersBtn').addEventListener('click', async () => {
+  showToast('Analyzing files with AI...');
+  try {
+    const res = await fetch('/api/ai/suggest-folders', { method: 'POST' });
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.error || 'AI folder suggestion failed');
+    state.suggestedFolders = data.suggestions || [];
+    const listEl = document.getElementById('aiFoldersList');
+    if (state.suggestedFolders.length === 0) {
+      listEl.innerHTML = `<div class="hint">No folder suggestions generated.</div>`;
+    } else {
+      listEl.innerHTML = state.suggestedFolders
+        .map(
+          (sf) => `
+          <div class="source-item">
+            <div style="display:flex;align-items:center;gap:8px;">
+              <span class="folder-dot" style="background:${escapeHtml(sf.color || '#0d99ff')}"></span>
+              <strong>${escapeHtml(sf.name)}</strong>
+            </div>
+            <span style="font-size:11.5px;color:var(--text-muted);">${(sf.fileKeys || []).length} files</span>
+          </div>
+        `
+        )
+        .join('');
+    }
+    openModal('aiFoldersModal');
+  } catch (err) {
+    showToast(err.message, true);
+  }
+});
+
+document.getElementById('applyAiFoldersBtn').addEventListener('click', async () => {
+  for (const sf of state.suggestedFolders || []) {
+    const res = await fetch('/api/folders', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ name: sf.name, color: sf.color || '#0d99ff' }),
+    });
+    const data = await res.json();
+    if (res.ok && data.folder) {
+      for (const k of sf.fileKeys || []) {
+        await fetch(`/api/folders/${encodeURIComponent(data.folder.id)}/files`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ fileKey: k, action: 'add' }),
+        });
+      }
+    }
+  }
+  closeModal('aiFoldersModal');
+  showToast('AI folders created');
+  await fetchState();
+});
+
+// AI Semantic Search
+document.getElementById('aiSearchBtn').addEventListener('click', async () => {
+  const q = els.searchInput.value.trim();
+  if (!q) return showToast('Type a search query first');
+  const btn = document.getElementById('aiSearchBtn');
+  btn.classList.add('active');
+  showToast('Running AI Semantic Search...');
+  try {
+    const res = await fetch('/api/ai/search', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ query: q }),
+    });
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.error || 'AI search failed');
+    state.aiSearchKeys = data.keys || [];
+    state.activeTab = 'files';
+    render();
+  } catch (err) {
+    state.aiSearchKeys = null;
+    btn.classList.remove('active');
+    showToast(err.message, true);
+  }
 });
 document.getElementById('openCreateFolderBtn').addEventListener('click', () => openFolderModal(null));
 document.getElementById('openQuickAddBtn').addEventListener('click', () => {
@@ -1178,12 +1426,16 @@ els.filesContainer.addEventListener('click', async (e) => {
 
 els.searchInput.addEventListener('input', (e) => {
   state.searchQuery = e.target.value;
+  state.aiSearchKeys = null;
+  document.getElementById('aiSearchBtn').classList.remove('active');
   if (state.activeTab === 'comments') renderCommentsInbox();
   else renderFiles();
 });
 
 els.clearSearchBtn.addEventListener('click', () => {
   state.searchQuery = '';
+  state.aiSearchKeys = null;
+  document.getElementById('aiSearchBtn').classList.remove('active');
   els.searchInput.value = '';
   if (state.activeTab === 'comments') renderCommentsInbox();
   else renderFiles();

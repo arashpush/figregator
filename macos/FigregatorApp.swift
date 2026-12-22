@@ -1,22 +1,7 @@
 import Cocoa
 import WebKit
-import Carbon
 
-struct QuickFileItem {
-    let key: String
-    let name: String
-    let subtitle: String
-    let isLocal: Bool
-    let localPath: String
-    let accountId: String
-}
-
-final class SpotlightPanel: NSPanel {
-    override var canBecomeKey: Bool { true }
-    override var canBecomeMain: Bool { true }
-}
-
-final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavigationDelegate, WKUIDelegate, WKScriptMessageHandler, NSTextFieldDelegate, NSTableViewDataSource, NSTableViewDelegate {
+final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavigationDelegate, WKUIDelegate, WKScriptMessageHandler {
     private var window: NSWindow!
     private var webView: WKWebView!
     private var discoverWindow: NSWindow?
@@ -24,15 +9,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNa
     private var discoverAccountId: String?
     private var serverProcess: Process?
     private let port = 3456
-
-    // Menu Bar & Spotlight Quick Launcher
-    private var statusItem: NSStatusItem!
-    private var spotlightPanel: SpotlightPanel!
-    private var spotlightSearchField: NSTextField!
-    private var spotlightTable: NSTableView!
-    private var allQuickItems: [QuickFileItem] = []
-    private var filteredQuickItems: [QuickFileItem] = []
-    private var hotKeyRef: EventHotKeyRef?
     private var lastClipboardSeen: String = ""
 
     private var projectDir: String {
@@ -49,9 +25,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNa
         NSApp.setActivationPolicy(.regular)
         NSApp.appearance = NSAppearance(named: .darkAqua)
         setupMainMenu()
-        setupMenuBarItem()
-        setupSpotlightPanel()
-        registerGlobalHotKey()
         setupWindow()
         startServerIfNeeded { [weak self] in
             DispatchQueue.main.async {
@@ -64,20 +37,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNa
     }
 
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool {
-        return false // Keep Menu Bar Quick Launcher alive
-    }
-
-    func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
-        if !flag {
-            window.makeKeyAndOrderFront(nil)
-        }
         return true
     }
 
     func applicationWillTerminate(_ notification: Notification) {
-        if let hk = hotKeyRef {
-            UnregisterEventHotKey(hk)
-        }
         if let proc = serverProcess, proc.isRunning {
             proc.terminate()
         }
@@ -89,7 +52,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNa
         let appMenuItem = NSMenuItem()
         mainMenu.addItem(appMenuItem)
         let appMenu = NSMenu()
-        appMenu.addItem(NSMenuItem(title: "Quick Launcher (⌥Space)", action: #selector(toggleSpotlight), keyEquivalent: ""))
         appMenu.addItem(NSMenuItem(title: "Reload", action: #selector(reloadWebView), keyEquivalent: "r"))
         appMenu.addItem(NSMenuItem.separator())
         appMenu.addItem(NSMenuItem(title: "Quit Figregator", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q"))
@@ -110,7 +72,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNa
         let windowMenuItem = NSMenuItem()
         mainMenu.addItem(windowMenuItem)
         let windowMenu = NSMenu(title: "Window")
-        windowMenu.addItem(NSMenuItem(title: "Show Main Window", action: #selector(showMainWindow), keyEquivalent: "0"))
         windowMenu.addItem(NSMenuItem(title: "Minimize", action: #selector(NSWindow.performMiniaturize(_:)), keyEquivalent: "m"))
         windowMenu.addItem(NSMenuItem(title: "Close", action: #selector(NSWindow.performClose(_:)), keyEquivalent: "w"))
         windowMenuItem.submenu = windowMenu
@@ -118,246 +79,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNa
         NSApp.mainMenu = mainMenu
     }
 
-    private func setupMenuBarItem() {
-        statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
-        if let btn = statusItem.button {
-            btn.image = NSImage(systemSymbolName: "square.grid.2x2.fill", accessibilityDescription: "Figregator")
-            btn.action = #selector(statusItemClicked)
-            btn.target = self
-        }
-        let menu = NSMenu()
-        menu.addItem(NSMenuItem(title: "Quick Launcher (⌥Space)", action: #selector(toggleSpotlight), keyEquivalent: ""))
-        menu.addItem(NSMenuItem(title: "Open Figregator Window", action: #selector(showMainWindow), keyEquivalent: ""))
-        menu.addItem(NSMenuItem.separator())
-        menu.addItem(NSMenuItem(title: "Quit Figregator", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q"))
-        statusItem.menu = menu
-    }
-
-    @objc private func statusItemClicked() {
-        toggleSpotlight()
-    }
-
-    @objc private func showMainWindow() {
-        window.makeKeyAndOrderFront(nil)
-        NSApp.activate(ignoringOtherApps: true)
-    }
-
     @objc private func reloadWebView() {
         webView.reload()
-    }
-
-    private func registerGlobalHotKey() {
-        var eventType = EventTypeSpec(eventClass: OSType(kEventClassKeyboard), eventKind: UInt32(kEventHotKeyPressed))
-        let selfPtr = Unmanaged.passUnretained(self).toOpaque()
-        InstallEventHandler(GetApplicationEventTarget(), { _, _, userData in
-            guard let ptr = userData else { return noErr }
-            let delegate = Unmanaged<AppDelegate>.fromOpaque(ptr).takeUnretainedValue()
-            DispatchQueue.main.async {
-                delegate.toggleSpotlight()
-            }
-            return noErr
-        }, 1, &eventType, selfPtr, nil)
-
-        // Option + Space (keyCode 49)
-        let hotKeyID = EventHotKeyID(signature: OSType(0x46494752), id: 1)
-        RegisterEventHotKey(UInt32(kVK_Space), UInt32(optionKey), hotKeyID, GetApplicationEventTarget(), 0, &hotKeyRef)
-    }
-
-    private func setupSpotlightPanel() {
-        let panelRect = NSRect(x: 0, y: 0, width: 620, height: 390)
-        spotlightPanel = SpotlightPanel(
-            contentRect: panelRect,
-            styleMask: [.nonactivatingPanel, .titled, .fullSizeContentView],
-            backing: .buffered,
-            defer: false
-        )
-        spotlightPanel.isFloatingPanel = true
-        spotlightPanel.level = .floating
-        spotlightPanel.titleVisibility = .hidden
-        spotlightPanel.titlebarAppearsTransparent = true
-        spotlightPanel.isMovableByWindowBackground = true
-        spotlightPanel.backgroundColor = .clear
-
-        let visual = NSVisualEffectView(frame: panelRect)
-        visual.material = .hudWindow
-        visual.blendingMode = .behindWindow
-        visual.state = .active
-        visual.wantsLayer = true
-        visual.layer?.cornerRadius = 14
-        visual.layer?.masksToBounds = true
-        visual.layer?.borderWidth = 1
-        visual.layer?.borderColor = NSColor.white.withAlphaComponent(0.14).cgColor
-
-        spotlightSearchField = NSTextField(frame: NSRect(x: 18, y: 332, width: 584, height: 36))
-        spotlightSearchField.placeholderString = "Search Figma files & local .fig... (Enter to open, Esc to close)"
-        spotlightSearchField.isBordered = false
-        spotlightSearchField.drawsBackground = false
-        spotlightSearchField.focusRingType = .none
-        spotlightSearchField.font = NSFont.systemFont(ofSize: 16, weight: .medium)
-        spotlightSearchField.textColor = .white
-        spotlightSearchField.delegate = self
-
-        let scroll = NSScrollView(frame: NSRect(x: 10, y: 12, width: 600, height: 310))
-        scroll.drawsBackground = false
-        scroll.hasVerticalScroller = true
-
-        spotlightTable = NSTableView(frame: scroll.bounds)
-        spotlightTable.backgroundColor = .clear
-        spotlightTable.headerView = nil
-        spotlightTable.rowHeight = 44
-        spotlightTable.dataSource = self
-        spotlightTable.delegate = self
-        spotlightTable.target = self
-        spotlightTable.doubleAction = #selector(openSelectedSpotlightItem)
-
-        let col = NSTableColumn(identifier: NSUserInterfaceItemIdentifier("FileCol"))
-        col.width = 580
-        spotlightTable.addTableColumn(col)
-        scroll.documentView = spotlightTable
-
-        visual.addSubview(spotlightSearchField)
-        visual.addSubview(scroll)
-        spotlightPanel.contentView = visual
-    }
-
-    @objc private func toggleSpotlight() {
-        if spotlightPanel.isVisible {
-            spotlightPanel.orderOut(nil)
-            return
-        }
-        refreshSpotlightItems { [weak self] in
-            DispatchQueue.main.async {
-                guard let self = self else { return }
-                if let screen = NSScreen.main {
-                    let sf = screen.visibleFrame
-                    let x = sf.midX - self.spotlightPanel.frame.width / 2
-                    let y = sf.midY + 60
-                    self.spotlightPanel.setFrameOrigin(NSPoint(x: x, y: y))
-                }
-                self.spotlightSearchField.stringValue = ""
-                self.filteredQuickItems = self.allQuickItems
-                self.spotlightTable.reloadData()
-                if !self.filteredQuickItems.isEmpty {
-                    self.spotlightTable.selectRowIndexes(IndexSet(integer: 0), byExtendingSelection: false)
-                }
-                self.spotlightPanel.makeKeyAndOrderFront(nil)
-                NSApp.activate(ignoringOtherApps: true)
-                self.spotlightPanel.makeFirstResponder(self.spotlightSearchField)
-            }
-        }
-    }
-
-    private func refreshSpotlightItems(completion: @escaping () -> Void) {
-        let url = URL(string: "http://127.0.0.1:\(port)/api/state")!
-        URLSession.shared.dataTask(with: url) { [weak self] data, _, _ in
-            defer { completion() }
-            guard let self = self, let data = data,
-                  let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-                  let files = json["files"] as? [[String: Any]] else { return }
-
-            self.allQuickItems = files.map { f in
-                let key = f["key"] as? String ?? ""
-                let name = f["name"] as? String ?? key
-                let team = f["teamName"] as? String ?? ""
-                let proj = f["projectName"] as? String ?? ""
-                let acc = f["accountHandle"] as? String ?? ""
-                let isLocal = f["isLocal"] as? Bool ?? false
-                let localPath = f["localPath"] as? String ?? ""
-                let accId = f["accountId"] as? String ?? ""
-                return QuickFileItem(
-                    key: key,
-                    name: name,
-                    subtitle: "\(acc) · \(team) › \(proj)",
-                    isLocal: isLocal,
-                    localPath: localPath,
-                    accountId: accId
-                )
-            }
-        }.resume()
-    }
-
-    func controlTextDidChange(_ obj: Notification) {
-        let q = spotlightSearchField.stringValue.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-        if q.isEmpty {
-            filteredQuickItems = allQuickItems
-        } else {
-            filteredQuickItems = allQuickItems.filter {
-                $0.name.lowercased().contains(q) || $0.subtitle.lowercased().contains(q)
-            }
-        }
-        spotlightTable.reloadData()
-        if !filteredQuickItems.isEmpty {
-            spotlightTable.selectRowIndexes(IndexSet(integer: 0), byExtendingSelection: false)
-        }
-    }
-
-    func control(_ control: NSControl, textView: NSTextView, doCommandBy commandSelector: Selector) -> Bool {
-        if commandSelector == #selector(NSResponder.cancelOperation(_:)) {
-            spotlightPanel.orderOut(nil)
-            return true
-        }
-        if commandSelector == #selector(NSResponder.insertNewline(_:)) {
-            openSelectedSpotlightItem()
-            return true
-        }
-        if commandSelector == #selector(NSResponder.moveDown(_:)) {
-            let next = min(spotlightTable.selectedRow + 1, filteredQuickItems.count - 1)
-            if next >= 0 {
-                spotlightTable.selectRowIndexes(IndexSet(integer: next), byExtendingSelection: false)
-                spotlightTable.scrollRowToVisible(next)
-            }
-            return true
-        }
-        if commandSelector == #selector(NSResponder.moveUp(_:)) {
-            let prev = max(spotlightTable.selectedRow - 1, 0)
-            if !filteredQuickItems.isEmpty {
-                spotlightTable.selectRowIndexes(IndexSet(integer: prev), byExtendingSelection: false)
-                spotlightTable.scrollRowToVisible(prev)
-            }
-            return true
-        }
-        return false
-    }
-
-    @objc private func openSelectedSpotlightItem() {
-        let row = spotlightTable.selectedRow
-        guard row >= 0 && row < filteredQuickItems.count else { return }
-        let item = filteredQuickItems[row]
-        spotlightPanel.orderOut(nil)
-
-        let endpoint = item.isLocal
-            ? URL(string: "http://127.0.0.1:\(port)/api/open-local-fig")!
-            : URL(string: "http://127.0.0.1:\(port)/api/open-in-figma")!
-        var req = URLRequest(url: endpoint)
-        req.httpMethod = "POST"
-        req.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        let body: [String: Any] = item.isLocal
-            ? ["localPath": item.localPath]
-            : ["key": item.key, "accountId": item.accountId]
-        req.httpBody = try? JSONSerialization.data(withJSONObject: body)
-        URLSession.shared.dataTask(with: req).resume()
-    }
-
-    func numberOfRows(in tableView: NSTableView) -> Int {
-        return filteredQuickItems.count
-    }
-
-    func tableView(_ tableView: NSTableView, viewFor tableColumn: NSTableColumn?, row: Int) -> NSView? {
-        let item = filteredQuickItems[row]
-        let cell = NSView(frame: NSRect(x: 0, y: 0, width: 580, height: 44))
-        let title = NSTextField(labelWithString: item.name)
-        title.frame = NSRect(x: 12, y: 21, width: 556, height: 18)
-        title.font = NSFont.systemFont(ofSize: 13.5, weight: .semibold)
-        title.textColor = .white
-
-        let sub = NSTextField(labelWithString: item.subtitle)
-        sub.frame = NSRect(x: 12, y: 4, width: 556, height: 15)
-        sub.font = NSFont.systemFont(ofSize: 11)
-        sub.textColor = .secondaryLabelColor
-
-        cell.addSubview(title)
-        cell.addSubview(sub)
-        return cell
     }
 
     private func setupWindow() {

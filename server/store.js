@@ -12,6 +12,12 @@ const DEFAULT_STORE = {
     clientId: '',
     clientSecret: '',
   },
+  aiConfig: {
+    provider: 'apple',
+    apiKey: '',
+    model: '',
+    customBaseUrl: '',
+  },
   localFolders: [],
   folders: [],
   commentsCache: [],
@@ -38,6 +44,7 @@ export function loadStore() {
         : [];
     return {
       oauthConfig: parsed.oauthConfig || { clientId: '', clientSecret: '' },
+      aiConfig: parsed.aiConfig || { provider: 'apple', apiKey: '', model: '', customBaseUrl: '' },
       localFolders,
       folders: Array.isArray(parsed.folders) ? parsed.folders : [],
       commentsCache: Array.isArray(parsed.commentsCache) ? parsed.commentsCache : [],

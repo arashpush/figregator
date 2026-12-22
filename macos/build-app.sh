@@ -26,13 +26,20 @@ done
 iconutil -c icns "$ICONSET_DIR" -o "$RESOURCES_DIR/AppIcon.icns"
 rm -rf "$ICONSET_DIR" "$BASE_PNG"
 
-# Compile native Swift macOS app
+# Compile native Swift macOS app & Apple Intelligence helper
 swiftc \
   -O \
   -framework Cocoa \
   -framework WebKit \
   "$SCRIPT_DIR/FigregatorApp.swift" \
   -o "$MACOS_DIR/Figregator"
+
+swiftc \
+  -O \
+  -parse-as-library \
+  -framework FoundationModels \
+  "$SCRIPT_DIR/apple-ai.swift" \
+  -o "$MACOS_DIR/apple-ai" 2>/dev/null || true
 
 # Create Info.plist
 cat > "$CONTENTS_DIR/Info.plist" << 'EOF'
