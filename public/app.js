@@ -52,6 +52,7 @@ const els = {
   toggleImagesBtn: document.getElementById('toggleImagesBtn'),
   toggleThemeBtn: document.getElementById('toggleThemeBtn'),
   folderContextMenu: document.getElementById('folderContextMenu'),
+  rowActionMenu: document.getElementById('rowActionMenu'),
   viewToggleGroup: document.getElementById('viewToggleGroup'),
   gridViewBtn: document.getElementById('gridViewBtn'),
   listViewBtn: document.getElementById('listViewBtn'),
@@ -135,6 +136,17 @@ function formatRelativeTime(iso) {
   const days = Math.floor(hrs / 24);
   if (days < 30) return `${days}d ago`;
   return new Date(iso).toLocaleDateString();
+}
+
+function hexToRgba(hex, alpha) {
+  const clean = String(hex || '#0d99ff').replace('#', '');
+  const full = clean.length === 3 ? clean.split('').map((c) => c + c).join('') : clean;
+  const num = parseInt(full, 16);
+  if (Number.isNaN(num)) return `rgba(13, 153, 255, ${alpha})`;
+  const r = (num >> 16) & 255;
+  const g = (num >> 8) & 255;
+  const b = num & 255;
+  return `rgba(${r}, ${g}, ${b}, ${alpha})`;
 }
 
 function formatBytes(bytes) {
@@ -534,7 +546,8 @@ function renderFiles() {
 
   els.emptyState.classList.add('hidden');
   els.filesContainer.classList.remove('hidden');
-  els.filesContainer.className = `${state.viewMode === 'grid' ? 'files-grid' : 'files-list'} animate-enter`;
+  const listClasses = state.hideThumbnails ? 'files-list no-thumbs' : 'files-list';
+  els.filesContainer.className = `${state.viewMode === 'grid' ? 'files-grid' : listClasses} animate-enter`;
 
   const extSvg = `<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/><polyline points="15 3 21 3 21 9"/><line x1="10" y1="14" x2="21" y2="3"/></svg>`;
   const copySvg = `<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>`;
@@ -547,10 +560,15 @@ function renderFiles() {
     const matching = state.folders.filter((fld) => (fld.fileKeys || []).includes(fileKey));
     if (matching.length === 0) return '';
     return `<div class="card-folder-pills">${matching
-      .map(
-        (fld) =>
-          `<button class="card-folder-pill" data-jump-folder="${escapeHtml(fld.id)}"><span class="folder-dot" style="width:7px;height:7px;background:${escapeHtml(fld.color)}"></span>${escapeHtml(fld.name)}</button>`
-      )
+      .map((fld) => {
+        const col = fld.color || '#0d99ff';
+        const bg = hexToRgba(col, 0.16);
+        const border = hexToRgba(col, 0.3);
+        return `<button class="card-folder-pill" data-jump-folder="${escapeHtml(fld.id)}" style="background:${bg};color:${escapeHtml(col)};border:1px solid ${border};">
+          <svg width="11" height="11" viewBox="0 0 24 24" fill="currentColor"><path d="M10 4H4a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-8l-2-2z"/></svg>
+          <span>${escapeHtml(fld.name)}</span>
+        </button>`;
+      })
       .join('')}</div>`;
   };
 
@@ -632,6 +650,7 @@ function renderFiles() {
       })
       .join('');
   } else {
+    const dotsSvg = `<svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><circle cx="5" cy="12" r="2"/><circle cx="12" cy="12" r="2"/><circle cx="19" cy="12" r="2"/></svg>`;
     els.filesContainer.innerHTML = filtered
       .map((f) => {
         if (f.isLocal) {
@@ -642,22 +661,17 @@ function renderFiles() {
               <div class="file-path">${escapeHtml(f.teamName)} › ${escapeHtml(f.projectName)}</div>
               <div class="account-pill"><span class="local-badge">LOCAL .FIG</span></div>
               <div class="time-upper" style="color:var(--text-muted)">${formatRelativeTime(f.lastOpenedAt || f.lastModified)}</div>
-              <div style="display:flex;justify-content:flex-end;gap:6px;">
-                <button class="mini-btn" data-assign-folder="${escapeHtml(f.key)}" data-file-name="${escapeHtml(f.name)}">Folder</button>
-                <button class="mini-btn" data-reveal-local="${escapeHtml(f.localPath)}">Finder</button>
+              <div style="display:flex;justify-content:flex-end;">
+                <button class="row-more-btn" data-row-menu="${escapeHtml(f.key)}" data-is-local="1" title="Actions">${dotsSvg}</button>
               </div>
             </div>
           `;
         }
         const thumb = state.hideThumbnails
-          ? `<span style="font-size:10px;color:#777">FIG</span>`
+          ? ''
           : f.thumbnailUrl
             ? `<img src="${escapeHtml(f.thumbnailUrl)}" alt="" loading="lazy" />`
             : `<span style="font-size:10px;color:#777">FIG</span>`;
-        const delBtn =
-          f.source === 'pinned'
-            ? `<button class="mini-btn danger" data-remove-file="${escapeHtml(f.key)}" data-account-id="${escapeHtml(f.accountId)}">✕</button>`
-            : '';
         return `
           <div class="file-row" data-open-key="${escapeHtml(f.key)}" data-account-id="${escapeHtml(f.accountId)}" data-open-name="${escapeHtml(f.name)}">
             <div class="row-thumb">${thumb}</div>
@@ -665,11 +679,8 @@ function renderFiles() {
             <div class="file-path">${escapeHtml(f.teamName)} › ${escapeHtml(f.projectName)}</div>
             <div class="account-pill"><span>${escapeHtml(f.accountHandle)}</span></div>
             <div class="time-upper" style="color:var(--text-muted)">${formatRelativeTime(f.lastOpenedAt || f.lastModified)}</div>
-            <div style="display:flex;justify-content:flex-end;gap:6px;">
-              <button class="mini-btn" data-inspect-file="${escapeHtml(f.key)}" data-account-id="${escapeHtml(f.accountId)}" data-file-name="${escapeHtml(f.name)}">Details</button>
-              <button class="mini-btn" data-assign-folder="${escapeHtml(f.key)}" data-file-name="${escapeHtml(f.name)}">Folder</button>
-              <button class="mini-btn" data-copy-link="https://www.figma.com/design/${escapeHtml(f.key)}">Copy</button>
-              ${delBtn}
+            <div style="display:flex;justify-content:flex-end;">
+              <button class="row-more-btn" data-row-menu="${escapeHtml(f.key)}" data-account-id="${escapeHtml(f.accountId)}" title="Actions">${dotsSvg}</button>
             </div>
           </div>
         `;
@@ -1272,6 +1283,9 @@ document.addEventListener('click', (e) => {
   if (!e.target.closest('#folderContextMenu')) {
     els.folderContextMenu.classList.add('hidden');
   }
+  if (!e.target.closest('#rowActionMenu') && !e.target.closest('[data-row-menu]')) {
+    els.rowActionMenu.classList.add('hidden');
+  }
   if (!e.target.closest('#customFilterWrap')) {
     els.customFilterMenu.classList.add('hidden');
     els.customFilterBtn.classList.remove('open');
@@ -1411,6 +1425,41 @@ els.commentsContainer.addEventListener('click', (e) => {
 
 // Files grid/list clicks
 els.filesContainer.addEventListener('click', async (e) => {
+  const rowMenuBtn = e.target.closest('[data-row-menu]');
+  if (rowMenuBtn) {
+    e.stopPropagation();
+    const key = rowMenuBtn.getAttribute('data-row-menu');
+    const accId = rowMenuBtn.getAttribute('data-account-id') || '';
+    const f = state.files.find((x) => x.key === key && (!accId || x.accountId === accId));
+    if (!f) return;
+
+    const menu = els.rowActionMenu;
+    if (f.isLocal) {
+      menu.innerHTML = `
+        <button type="button" class="context-menu-item" data-rm-open-local="${escapeHtml(f.localPath)}" data-rm-name="${escapeHtml(f.name)}">Open .fig in Figma</button>
+        <button type="button" class="context-menu-item" data-rm-folder="${escapeHtml(f.key)}" data-rm-name="${escapeHtml(f.name)}">Add to Folder</button>
+        <button type="button" class="context-menu-item" data-rm-finder="${escapeHtml(f.localPath)}">Show in Finder</button>
+      `;
+    } else {
+      const delItem =
+        f.source === 'pinned'
+          ? `<button type="button" class="context-menu-item danger" data-rm-remove="${escapeHtml(f.key)}" data-rm-acc="${escapeHtml(f.accountId)}">Remove</button>`
+          : '';
+      menu.innerHTML = `
+        <button type="button" class="context-menu-item" data-rm-open="${escapeHtml(f.key)}" data-rm-acc="${escapeHtml(f.accountId)}" data-rm-name="${escapeHtml(f.name)}">Open in Figma</button>
+        <button type="button" class="context-menu-item" data-rm-details="${escapeHtml(f.key)}" data-rm-acc="${escapeHtml(f.accountId)}" data-rm-name="${escapeHtml(f.name)}">Details</button>
+        <button type="button" class="context-menu-item" data-rm-folder="${escapeHtml(f.key)}" data-rm-name="${escapeHtml(f.name)}">Add to Folder</button>
+        <button type="button" class="context-menu-item" data-rm-copy="https://www.figma.com/design/${escapeHtml(f.key)}">Copy Link</button>
+        <a class="context-menu-item" href="https://www.figma.com/design/${escapeHtml(f.key)}" target="_blank" rel="noreferrer">Open in Browser</a>
+        ${delItem}
+      `;
+    }
+    const rect = rowMenuBtn.getBoundingClientRect();
+    menu.style.left = `${Math.min(rect.right - 185, window.innerWidth - 200)}px`;
+    menu.style.top = `${Math.min(rect.bottom + 6, window.innerHeight - 220)}px`;
+    menu.classList.remove('hidden');
+    return;
+  }
   const jumpFolderBtn = e.target.closest('[data-jump-folder]');
   if (jumpFolderBtn) {
     e.stopPropagation();
@@ -1531,6 +1580,40 @@ els.toggleImagesBtn.addEventListener('click', () => {
     }
   } else {
     renderFiles();
+  }
+});
+
+// List View 3-dots Action Menu
+els.rowActionMenu.addEventListener('click', async (e) => {
+  const item = e.target.closest('button, a');
+  if (!item) return;
+  els.rowActionMenu.classList.add('hidden');
+
+  if (item.hasAttribute('data-rm-open-local')) {
+    openLocalFig(item.getAttribute('data-rm-open-local'), item.getAttribute('data-rm-name'));
+  } else if (item.hasAttribute('data-rm-finder')) {
+    await fetch('/api/reveal-local-fig', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ localPath: item.getAttribute('data-rm-finder') }),
+    });
+  } else if (item.hasAttribute('data-rm-open')) {
+    openInFigmaMac(item.getAttribute('data-rm-open'), item.getAttribute('data-rm-name'), item.getAttribute('data-rm-acc'));
+  } else if (item.hasAttribute('data-rm-details')) {
+    openFileDetailsModal(item.getAttribute('data-rm-details'), item.getAttribute('data-rm-acc'), item.getAttribute('data-rm-name'));
+  } else if (item.hasAttribute('data-rm-folder')) {
+    openAssignFolderModal(item.getAttribute('data-rm-folder'), item.getAttribute('data-rm-name'));
+  } else if (item.hasAttribute('data-rm-copy')) {
+    await navigator.clipboard.writeText(item.getAttribute('data-rm-copy'));
+    showToast('Figma link copied');
+  } else if (item.hasAttribute('data-rm-remove')) {
+    await fetch(`/api/accounts/${encodeURIComponent(item.getAttribute('data-rm-acc'))}/sources`, {
+      method: 'DELETE',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ type: 'file', id: item.getAttribute('data-rm-remove') }),
+    });
+    showToast('File removed');
+    await fetchState();
   }
 });
 
