@@ -42,8 +42,8 @@ const els = {
   accountsList: document.getElementById('accountsList'),
   searchInput: document.getElementById('searchInput'),
   clearSearchBtn: document.getElementById('clearSearchBtn'),
-  projectFilter: document.getElementById('projectFilter'),
-  sortSelect: document.getElementById('sortSelect'),
+  unifiedFilterSelect: document.getElementById('unifiedFilterSelect'),
+  projectOptGroup: document.getElementById('projectOptGroup'),
   viewToggleGroup: document.getElementById('viewToggleGroup'),
   gridViewBtn: document.getElementById('gridViewBtn'),
   listViewBtn: document.getElementById('listViewBtn'),
@@ -318,16 +318,15 @@ function renderProjectFilter() {
       : state.files.filter((f) => f.accountId === state.selectedAccountId);
 
   const projects = [...new Set(relevantFiles.map((f) => f.projectName).filter(Boolean))].sort();
-  const prev = state.selectedProject;
-  els.projectFilter.innerHTML =
-    `<option value="all">All Projects (${projects.length})</option>` +
-    projects.map((p) => `<option value="${escapeHtml(p)}">${escapeHtml(p)}</option>`).join('');
+  els.projectOptGroup.innerHTML =
+    `<option value="project:all">All Projects (${projects.length})</option>` +
+    projects.map((p) => `<option value="project:${escapeHtml(p)}">Project: ${escapeHtml(p)}</option>`).join('');
 
-  if (projects.includes(prev)) {
-    els.projectFilter.value = prev;
+  if (state.selectedProject !== 'all' && projects.includes(state.selectedProject)) {
+    els.unifiedFilterSelect.value = `project:${state.selectedProject}`;
   } else {
     state.selectedProject = 'all';
-    els.projectFilter.value = 'all';
+    els.unifiedFilterSelect.value = `sort:${state.sortBy}`;
   }
 }
 
@@ -460,8 +459,7 @@ function renderActiveFilterBar() {
 
 function renderFiles() {
   els.commentsContainer.classList.add('hidden');
-  els.projectFilter.classList.remove('hidden');
-  els.sortSelect.classList.remove('hidden');
+  els.unifiedFilterSelect.classList.remove('hidden');
   els.viewToggleGroup.classList.remove('hidden');
 
   const filtered = getFilteredFiles();
@@ -530,8 +528,8 @@ function renderFiles() {
                 <div class="file-title-row">
                   <div class="file-name">${escapeHtml(f.name)}</div>
                   <div class="file-actions-inline">
-                    <button class="card-action-btn" data-assign-folder="${escapeHtml(f.key)}" data-file-name="${escapeHtml(f.name)}" title="Add to Folder">${folderPlusSvg}</button>
-                    <button class="card-action-btn" data-reveal-local="${escapeHtml(f.localPath)}" title="Show in Finder">${folderSvg}</button>
+                    <button class="card-action-btn" data-assign-folder="${escapeHtml(f.key)}" data-file-name="${escapeHtml(f.name)}" data-tip="Add to folder">${folderPlusSvg}</button>
+                    <button class="card-action-btn" data-reveal-local="${escapeHtml(f.localPath)}" data-tip="Show in Finder">${folderSvg}</button>
                   </div>
                 </div>
                 <div class="file-path">${escapeHtml(f.teamName)} › ${escapeHtml(f.projectName)}</div>
@@ -553,7 +551,7 @@ function renderFiles() {
           : `<span class="pill-dot" style="background:var(--accent)"></span>`;
         const removeBtn =
           f.source === 'pinned'
-            ? `<button class="card-action-btn danger" data-remove-file="${escapeHtml(f.key)}" data-account-id="${escapeHtml(f.accountId)}" title="Remove">${trashSvg}</button>`
+            ? `<button class="card-action-btn danger" data-remove-file="${escapeHtml(f.key)}" data-account-id="${escapeHtml(f.accountId)}" data-tip="Remove">${trashSvg}</button>`
             : '';
         const changedBadge = f.changedSinceLastSync ? `<span class="changed-dot">Updated</span>` : '';
 
@@ -568,10 +566,10 @@ function renderFiles() {
               <div class="file-title-row">
                 <div class="file-name">${escapeHtml(f.name)}</div>
                 <div class="file-actions-inline">
-                  <button class="card-action-btn" data-inspect-file="${escapeHtml(f.key)}" data-account-id="${escapeHtml(f.accountId)}" data-file-name="${escapeHtml(f.name)}" title="Details">${infoSvg}</button>
-                  <button class="card-action-btn" data-assign-folder="${escapeHtml(f.key)}" data-file-name="${escapeHtml(f.name)}" title="Add to Folder">${folderPlusSvg}</button>
-                  <button class="card-action-btn" data-copy-link="https://www.figma.com/design/${escapeHtml(f.key)}" title="Copy Link">${copySvg}</button>
-                  <a class="card-action-btn" href="https://www.figma.com/design/${escapeHtml(f.key)}" target="_blank" rel="noreferrer" title="Open in Browser" onclick="event.stopPropagation()">${extSvg}</a>
+                  <button class="card-action-btn" data-inspect-file="${escapeHtml(f.key)}" data-account-id="${escapeHtml(f.accountId)}" data-file-name="${escapeHtml(f.name)}" data-tip="Details">${infoSvg}</button>
+                  <button class="card-action-btn" data-assign-folder="${escapeHtml(f.key)}" data-file-name="${escapeHtml(f.name)}" data-tip="Add to folder">${folderPlusSvg}</button>
+                  <button class="card-action-btn" data-copy-link="https://www.figma.com/design/${escapeHtml(f.key)}" data-tip="Copy link">${copySvg}</button>
+                  <a class="card-action-btn" href="https://www.figma.com/design/${escapeHtml(f.key)}" target="_blank" rel="noreferrer" data-tip="Open in browser" onclick="event.stopPropagation()">${extSvg}</a>
                   ${removeBtn}
                 </div>
               </div>
@@ -637,8 +635,7 @@ function renderFiles() {
 function renderCommentsInbox() {
   els.filesContainer.classList.add('hidden');
   els.emptyState.classList.add('hidden');
-  els.projectFilter.classList.add('hidden');
-  els.sortSelect.classList.add('hidden');
+  els.unifiedFilterSelect.classList.add('hidden');
   els.viewToggleGroup.classList.add('hidden');
   els.commentsContainer.classList.remove('hidden');
 
@@ -698,8 +695,8 @@ function renderCommentsInbox() {
   const filterPillsHtml = priorities
     .map((p) => {
       const label = p === 'all' ? 'All' : p.charAt(0).toUpperCase() + p.slice(1);
-      const active = state.commentPriorityFilter === p ? 'btn-primary' : 'mini-btn';
-      return `<button class="${active}" style="padding:4px 10px;font-size:11px;border-radius:999px;" data-comment-priority="${p}">${label}</button>`;
+      const active = state.commentPriorityFilter === p ? 'active' : '';
+      return `<button class="comment-tab-btn ${active}" data-comment-priority="${p}">${label}</button>`;
     })
     .join('');
 
@@ -1441,13 +1438,14 @@ els.clearSearchBtn.addEventListener('click', () => {
   else renderFiles();
 });
 
-els.projectFilter.addEventListener('change', (e) => {
-  state.selectedProject = e.target.value;
-  renderFiles();
-});
-
-els.sortSelect.addEventListener('change', (e) => {
-  state.sortBy = e.target.value;
+els.unifiedFilterSelect.addEventListener('change', (e) => {
+  const val = e.target.value;
+  if (val.startsWith('sort:')) {
+    state.sortBy = val.slice(5);
+    state.selectedProject = 'all';
+  } else if (val.startsWith('project:')) {
+    state.selectedProject = val.slice(8);
+  }
   renderFiles();
 });
 

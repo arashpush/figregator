@@ -24,8 +24,8 @@ html, body {
   height: 100%;
   background: var(--bg);
   color: var(--text);
-  font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Inter", sans-serif;
-  font-size: 13px;
+  font-family: "SF Pro Text", "SF Pro Display", -apple-system, BlinkMacSystemFont, sans-serif;
+  font-size: 14px;
   -webkit-font-smoothing: antialiased;
 }
 
@@ -77,13 +77,14 @@ a { color: var(--accent); text-decoration: none; }
 }
 
 .brand-title {
+  font-family: "SF Pro Display", "SF Pro Text", -apple-system, sans-serif;
   font-weight: 600;
-  font-size: 14.5px;
+  font-size: 15.5px;
   letter-spacing: -0.015em;
 }
 
 .brand-sub {
-  font-size: 11px;
+  font-size: 12px;
   color: var(--text-muted);
 }
 
@@ -134,16 +135,16 @@ a { color: var(--accent); text-decoration: none; }
 .nav-item {
   display: flex;
   align-items: center;
-  gap: 9px;
+  gap: 10px;
   width: 100%;
-  padding: 8px 10px;
+  padding: 9px 11px;
   border-radius: 9px;
   border: none;
   background: transparent;
   color: var(--text-muted);
   cursor: pointer;
   text-align: left;
-  font-size: 13px;
+  font-size: 14px;
   font-weight: 500;
   transition: background 0.12s ease, color 0.12s ease;
 }
@@ -261,8 +262,8 @@ a { color: var(--accent); text-decoration: none; }
   display: flex;
   align-items: center;
   gap: 10px;
-  padding: 16px 26px 10px;
-  flex-wrap: wrap;
+  padding: 18px 26px 12px;
+  flex-wrap: nowrap;
 }
 
 .search-wrap {
@@ -282,34 +283,37 @@ a { color: var(--accent); text-decoration: none; }
 
 .search-input {
   width: 100%;
+  height: 38px;
   background: var(--bg-surface);
   border: 1px solid transparent;
   border-radius: 10px;
   color: var(--text);
-  padding: 9px 62px 9px 36px;
-  font-size: 13px;
+  padding: 0 68px 0 38px;
+  font-family: inherit;
+  font-size: 14px;
   outline: none;
   transition: background 0.14s ease, border-color 0.14s ease;
 }
 
 .ai-search-btn {
   position: absolute;
-  right: 32px;
+  right: 6px;
+  width: 28px;
+  height: 28px;
   background: transparent;
   border: none;
   color: var(--text-muted);
   cursor: pointer;
   display: grid;
   place-items: center;
-  padding: 5px;
-  border-radius: 6px;
+  border-radius: 7px;
   transition: color 0.12s ease, background 0.12s ease;
 }
 
 .ai-search-btn:hover,
 .ai-search-btn.active {
   color: #a855f7;
-  background: rgba(168, 85, 247, 0.14);
+  background: rgba(168, 85, 247, 0.16);
 }
 
 .search-input:focus {
@@ -319,47 +323,57 @@ a { color: var(--accent); text-decoration: none; }
 
 .clear-search {
   position: absolute;
-  right: 10px;
+  right: 36px;
+  width: 26px;
+  height: 26px;
   background: transparent;
   border: none;
   color: var(--text-muted);
   cursor: pointer;
   display: grid;
   place-items: center;
-  padding: 4px;
+  border-radius: 6px;
 }
 
 .topbar-controls {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: 8px;
+  flex-shrink: 0;
 }
 
 .select-pill {
+  height: 38px;
   background: var(--bg-surface);
   border: none;
-  border-radius: 9px;
-  color: var(--text-muted);
-  padding: 8px 11px;
-  font-size: 12px;
+  border-radius: 10px;
+  color: var(--text);
+  padding: 0 12px;
+  font-family: inherit;
+  font-size: 13px;
+  font-weight: 500;
   outline: none;
   cursor: pointer;
 }
 
-.select-pill:hover { color: var(--text); background: var(--bg-card); }
+.select-pill:hover { background: var(--bg-card); }
 
 .view-toggle {
+  height: 38px;
   display: flex;
+  align-items: center;
   background: var(--bg-surface);
-  border-radius: 9px;
-  padding: 2px;
+  border-radius: 10px;
+  padding: 3px;
+  gap: 2px;
 }
 
 .toggle-btn {
+  width: 32px;
+  height: 32px;
   border: none;
   background: transparent;
   color: var(--text-muted);
-  padding: 6px 8px;
   border-radius: 7px;
   cursor: pointer;
   display: grid;
@@ -369,16 +383,16 @@ a { color: var(--accent); text-decoration: none; }
 .toggle-btn.active { background: var(--bg-hover); color: #fff; }
 
 .icon-pill-btn {
-  width: 34px;
-  height: 34px;
-  border-radius: 9px;
+  width: 38px;
+  height: 38px;
+  border-radius: 10px;
   border: none;
   background: var(--bg-surface);
   color: var(--text);
   cursor: pointer;
   display: grid;
   place-items: center;
-  transition: background 0.12s ease, transform 0.12s ease;
+  transition: background 0.12s ease;
 }
 
 .icon-pill-btn:hover { background: var(--bg-hover); }
@@ -524,8 +538,9 @@ a { color: var(--accent); text-decoration: none; }
 }
 
 .file-name {
+  font-family: "SF Pro Display", "SF Pro Text", -apple-system, sans-serif;
   font-weight: 600;
-  font-size: 13.5px;
+  font-size: 15px;
   line-height: 1.35;
   word-break: break-word;
 }
@@ -533,30 +548,20 @@ a { color: var(--accent); text-decoration: none; }
 .file-actions-inline {
   display: flex;
   align-items: center;
-  gap: 2px;
+  gap: 3px;
   opacity: 0;
-  transition: opacity 0.14s ease;
+  transform: translateY(2px);
+  transition: opacity 0.08s ease, transform 0.08s ease;
 }
 
 .file-card:hover .file-actions-inline,
-.file-row:hover .file-actions-inline { opacity: 1; }
-
-.card-action-btn {
-  color: var(--text-muted);
-  padding: 4px;
-  border-radius: 6px;
-  border: none;
-  background: transparent;
-  cursor: pointer;
-  display: grid;
-  place-items: center;
+.file-row:hover .file-actions-inline {
+  opacity: 1;
+  transform: translateY(0);
 }
 
-.card-action-btn:hover { background: rgba(255, 255, 255, 0.1); color: #fff; }
-.card-action-btn.danger:hover { color: #fca5a5; background: rgba(239, 68, 68, 0.16); }
-
 .file-path {
-  font-size: 11.5px;
+  font-size: 12.5px;
   color: var(--text-muted);
   white-space: nowrap;
   overflow: hidden;
@@ -918,10 +923,110 @@ a { color: var(--accent); text-decoration: none; }
 .triage-filter-row {
   display: flex;
   align-items: center;
-  gap: 6px;
-  margin-bottom: 12px;
+  gap: 8px;
+  margin-bottom: 16px;
   flex-wrap: wrap;
 }
+
+.comment-tab-btn {
+  padding: 8px 16px;
+  font-size: 13.5px;
+  font-weight: 600;
+  border-radius: 10px;
+  border: 1px solid transparent;
+  background: var(--bg-surface);
+  color: var(--text-muted);
+  cursor: pointer;
+  transition: background 0.12s ease, color 0.12s ease, border-color 0.12s ease, transform 0.1s ease;
+}
+
+.comment-tab-btn:hover {
+  background: var(--bg-hover);
+  color: var(--text);
+}
+
+.comment-tab-btn.active {
+  background: var(--accent);
+  color: #fff;
+  border-color: rgba(255, 255, 255, 0.2);
+  box-shadow: 0 4px 14px rgba(13, 153, 255, 0.35);
+}
+
+/* Instant Custom Bubble Tooltips */
+[data-tip] {
+  position: relative;
+}
+
+[data-tip]::after {
+  content: attr(data-tip);
+  position: absolute;
+  bottom: calc(100% + 8px);
+  left: 50%;
+  transform: translateX(-50%) translateY(4px) scale(0.95);
+  background: #282830;
+  color: #fff;
+  font-family: "SF Pro Text", -apple-system, sans-serif;
+  font-size: 11.5px;
+  font-weight: 500;
+  line-height: 1;
+  padding: 6px 9px;
+  border-radius: 7px;
+  white-space: nowrap;
+  pointer-events: none;
+  opacity: 0;
+  z-index: 500;
+  box-shadow: 0 8px 20px rgba(0, 0, 0, 0.5);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  transition: opacity 0.12s ease, transform 0.14s cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+[data-tip]::before {
+  content: "";
+  position: absolute;
+  bottom: calc(100% + 3px);
+  left: 50%;
+  transform: translateX(-50%) translateY(4px);
+  border-width: 5px 5px 0 5px;
+  border-style: solid;
+  border-color: #282830 transparent transparent transparent;
+  pointer-events: none;
+  opacity: 0;
+  z-index: 500;
+  transition: opacity 0.12s ease, transform 0.14s cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+[data-tip]:hover::after,
+[data-tip]:hover::before {
+  opacity: 1;
+  transform: translateX(-50%) translateY(0) scale(1);
+}
+
+.topbar [data-tip]::after {
+  bottom: auto;
+  top: calc(100% + 8px);
+}
+
+.topbar [data-tip]::before {
+  bottom: auto;
+  top: calc(100% + 3px);
+  border-width: 0 5px 5px 5px;
+  border-color: transparent transparent #282830 transparent;
+}
+
+.card-action-btn {
+  color: var(--text-muted);
+  padding: 5px;
+  border-radius: 7px;
+  border: none;
+  background: rgba(255, 255, 255, 0.04);
+  cursor: pointer;
+  display: grid;
+  place-items: center;
+  transition: background 0.1s ease, color 0.1s ease;
+}
+
+.card-action-btn:hover { background: rgba(255, 255, 255, 0.14); color: #fff; }
+.card-action-btn.danger:hover { color: #fca5a5; background: rgba(239, 68, 68, 0.2); }
 
 .triage-summary-box {
   background: rgba(168, 85, 247, 0.1);

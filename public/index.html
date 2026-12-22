@@ -88,7 +88,7 @@
     <main class="main-area">
       <header class="topbar">
         <div class="search-wrap">
-          <svg class="search-icon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+          <svg class="search-icon" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
             <circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/>
           </svg>
           <input
@@ -98,53 +98,54 @@
             placeholder="Search files, folders, comments... (⌘K)"
             autocomplete="off"
           />
-          <button class="ai-search-btn" id="aiSearchBtn" title="AI Semantic Search">
-            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-              <path d="M12 3l1.9 5.8L20 10.7l-5 3.9 1.8 5.9L12 17l-4.8 3.5L9 14.6l-5-3.9 6.1-1.9z"/>
+          <button class="clear-search hidden" id="clearSearchBtn" data-tip="Clear search">
+            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2">
+              <path d="M18 6 6 18M6 6l12 12"/>
             </svg>
           </button>
-          <button class="clear-search hidden" id="clearSearchBtn" title="Clear search">
-            <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2">
-              <path d="M18 6 6 18M6 6l12 12"/>
+          <button class="ai-search-btn" id="aiSearchBtn" data-tip="AI Semantic Search">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <path d="M12 3l1.9 5.8L20 10.7l-5 3.9 1.8 5.9L12 17l-4.8 3.5L9 14.6l-5-3.9 6.1-1.9z"/>
             </svg>
           </button>
         </div>
 
         <div class="topbar-controls">
-          <select id="projectFilter" class="select-pill">
-            <option value="all">All Projects</option>
-          </select>
-
-          <select id="sortSelect" class="select-pill">
-            <option value="used">Last Used</option>
-            <option value="modified">Last Modified</option>
-            <option value="today">Updated Today</option>
-            <option value="week">Updated This Week</option>
-            <option value="name">Name (A–Z)</option>
+          <select id="unifiedFilterSelect" class="select-pill" data-tip="Filter &amp; Sort">
+            <optgroup label="Sort">
+              <option value="sort:used">Last Used</option>
+              <option value="sort:modified">Last Modified</option>
+              <option value="sort:today">Updated Today</option>
+              <option value="sort:week">Updated This Week</option>
+              <option value="sort:name">Name (A–Z)</option>
+            </optgroup>
+            <optgroup label="Projects" id="projectOptGroup">
+              <option value="project:all">All Projects</option>
+            </optgroup>
           </select>
 
           <div class="view-toggle" id="viewToggleGroup">
-            <button class="toggle-btn active" id="gridViewBtn" title="Grid View">
-              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <button class="toggle-btn active" id="gridViewBtn" data-tip="Grid View">
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
                 <rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/>
                 <rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/>
               </svg>
             </button>
-            <button class="toggle-btn" id="listViewBtn" title="List View">
-              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <button class="toggle-btn" id="listViewBtn" data-tip="List View">
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
                 <path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01"/>
               </svg>
             </button>
           </div>
 
-          <button class="icon-pill-btn primary" id="openQuickAddBtn" title="Add Project, Team, or File Link">
-            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3">
+          <button class="icon-pill-btn primary" id="openQuickAddBtn" data-tip="Add Link">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3">
               <path d="M12 5v14M5 12h14"/>
             </svg>
           </button>
 
-          <button class="icon-pill-btn" id="syncAllBtn" title="Sync All Accounts">
-            <svg id="syncIcon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+          <button class="icon-pill-btn" id="syncAllBtn" data-tip="Sync All">
+            <svg id="syncIcon" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
               <path d="M21 12a9 9 0 0 0-9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/>
               <path d="M3 3v5h5"/>
               <path d="M3 12a9 9 0 0 0 9 9 9.75 9.75 0 0 0 6.74-2.74L21 16"/>
