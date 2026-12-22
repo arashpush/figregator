@@ -315,6 +315,21 @@
     </div>
   </div>
 
+  <!-- File Details Modal -->
+  <div class="modal-backdrop hidden" id="fileDetailsModal">
+    <div class="modal" style="max-width: 520px;">
+      <div class="modal-header">
+        <h2 id="detailsFileName">File Details</h2>
+        <button class="icon-btn" data-close="fileDetailsModal">✕</button>
+      </div>
+      <div id="fileDetailsBody"></div>
+      <div class="modal-actions" style="justify-content: space-between;">
+        <button type="button" class="btn btn-secondary" id="refreshFileDetailsBtn">Refresh from Figma</button>
+        <button type="button" class="btn btn-primary" data-close="fileDetailsModal">Close</button>
+      </div>
+    </div>
+  </div>
+
   <!-- Unified Settings Modal (Local .fig + OAuth + About & Updates) -->
   <div class="modal-backdrop hidden" id="settingsModal">
     <div class="modal" style="max-width: 520px;">

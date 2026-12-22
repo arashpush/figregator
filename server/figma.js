@@ -359,36 +359,80 @@ function estimateHoursFromTimestamps(timestamps) {
 }
 
 export async function inspectFileDetails(fileKey, account, store) {
-  const data = await figmaFetch(`/files/${fileKey}/versions`, account, store, 1, 20_000);
-  const versions = Array.isArray(data.versions) ? data.versions : [];
+  const fileEntry = store.files.find((f) => f.key === fileKey && f.accountId === account.id);
 
-  const collabMap = new Map();
+  // 1. Fetch version history (Tier 2)
+  const verData = await figmaFetch(`/files/${fileKey}/versions`, account, store, 1, 20_000);
+  const versions = Array.isArray(verData.versions) ? verData.versions : [];
+
+  // 2. Fetch comments (Tier 2, best-effort) to discover additional people
+  let comments = [];
+  try {
+    const comData = await figmaFetch(`/files/${fileKey}/comments`, account, store, 0, 15_000);
+    comments = Array.isArray(comData.comments) ? comData.comments : [];
+  } catch {
+    // Ignore comment fetch errors
+  }
+
+  // 3. Fetch lightweight depth=1 metadata for file.version & lastModified
+  let fileVersion = fileEntry?.insights?.fileVersion || '';
+  let lastModified = fileEntry?.lastModified || '';
+  let editorType = fileEntry?.insights?.editorType || '';
+  try {
+    const meta = await figmaFetch(`/files/${fileKey}?depth=1`, account, store, 0, 15_000);
+    fileVersion = meta.version || fileVersion;
+    lastModified = meta.lastModified || lastModified;
+    editorType = meta.editorType || editorType;
+  } catch {
+    // Non-fatal if Tier 1 is rate-limited
+  }
+
+  const peopleMap = new Map();
+  const addPerson = (u, role) => {
+    if (!u || !u.id) return;
+    const existing = peopleMap.get(u.id);
+    if (existing) {
+      if (!existing.roles.includes(role)) existing.roles.push(role);
+      return;
+    }
+    peopleMap.set(u.id, {
+      id: u.id,
+      handle: u.handle || 'Figma User',
+      imgUrl: u.img_url || '',
+      email: u.id === account.id ? (account.email || '') : '',
+      roles: [role],
+    });
+  };
+
+  // Always include the connected account owner
+  addPerson({ id: account.id, handle: account.handle, img_url: account.imgUrl }, 'Account');
+
   const timestamps = [];
   for (const v of versions) {
     if (v.created_at) timestamps.push(v.created_at);
-    if (v.user && v.user.id && v.user.id !== account.id) {
-      if (!collabMap.has(v.user.id)) {
-        collabMap.set(v.user.id, {
-          id: v.user.id,
-          handle: v.user.handle || 'Collaborator',
-          imgUrl: v.user.img_url || '',
-        });
-      }
-    }
+    addPerson(v.user, 'Editor');
+  }
+  for (const c of comments) {
+    addPerson(c.user, 'Commenter');
   }
 
   const latest = versions[0] || null;
+  const oldest = versions.length > 0 ? versions[versions.length - 1] : null;
   const insights = {
     inspectedAt: new Date().toISOString(),
+    createdAt: oldest?.created_at || '',
+    lastModified,
+    fileVersion,
+    editorType,
     versionCount: versions.length,
     latestVersionId: latest?.id || '',
     latestVersionLabel: latest?.label || '',
     estimatedHours: estimateHoursFromTimestamps(timestamps),
-    collaborators: Array.from(collabMap.values()),
+    people: Array.from(peopleMap.values()),
   };
 
-  const fileEntry = store.files.find((f) => f.key === fileKey && f.accountId === account.id);
   if (fileEntry) {
+    fileEntry.lastModified = lastModified || fileEntry.lastModified;
     fileEntry.insights = insights;
     saveStore(store);
   }

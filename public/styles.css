@@ -1133,59 +1133,63 @@ a {
   background: var(--accent-soft);
 }
 
-/* Collaborator highlight & insights pills */
-.file-card.has-collaborators {
-  background: linear-gradient(180deg, rgba(168, 85, 247, 0.12) 0%, rgba(31, 31, 36, 1) 100%);
-  border-color: rgba(168, 85, 247, 0.38);
+/* File Details Modal */
+.details-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+  margin-bottom: 16px;
 }
 
-.file-row.has-collaborators {
-  background: rgba(168, 85, 247, 0.1);
-  border-color: rgba(168, 85, 247, 0.35);
+.detail-box {
+  background: var(--bg-card);
+  border: 1px solid var(--border);
+  border-radius: 9px;
+  padding: 10px 12px;
 }
 
-.insights-row {
+.detail-label {
+  font-size: 11px;
+  color: var(--text-muted);
+  margin-bottom: 4px;
+}
+
+.detail-value {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text);
+  word-break: break-word;
+}
+
+.people-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  max-height: 190px;
+  overflow-y: auto;
+}
+
+.person-row {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 6px;
-  flex-wrap: wrap;
+  gap: 10px;
+  padding: 8px 10px;
+  background: var(--bg-card);
+  border: 1px solid var(--border);
+  border-radius: 8px;
 }
 
-.insight-badges {
+.person-meta {
   display: flex;
   align-items: center;
-  gap: 5px;
-  flex-wrap: wrap;
+  gap: 9px;
+  min-width: 0;
 }
 
-.insight-pill {
-  font-size: 10.5px;
-  font-weight: 500;
-  padding: 2px 6px;
-  border-radius: 5px;
-  background: rgba(255, 255, 255, 0.06);
+.person-email {
+  font-size: 11px;
   color: var(--text-muted);
-}
-
-.collab-avatars {
-  display: flex;
-  align-items: center;
-  gap: 4px;
-}
-
-.collab-avatar {
-  width: 18px;
-  height: 18px;
-  border-radius: 50%;
-  object-fit: cover;
-  border: 1.5px solid #a855f7;
-  background: #34343c;
-  display: grid;
-  place-items: center;
-  font-size: 9px;
-  font-weight: 600;
-  color: #fff;
 }
 
 .toast {

@@ -17,6 +17,7 @@ const state = {
   editingFolderId: null,
   selectedFolderColor: '#0d99ff',
   assigningFileKey: null,
+  detailsTarget: null,
 };
 
 const els = {
@@ -57,6 +58,10 @@ const els = {
   assignFolderModal: document.getElementById('assignFolderModal'),
   assignFileLabel: document.getElementById('assignFileLabel'),
   assignFoldersList: document.getElementById('assignFoldersList'),
+  fileDetailsModal: document.getElementById('fileDetailsModal'),
+  detailsFileName: document.getElementById('detailsFileName'),
+  fileDetailsBody: document.getElementById('fileDetailsBody'),
+  refreshFileDetailsBtn: document.getElementById('refreshFileDetailsBtn'),
   settingsModal: document.getElementById('settingsModal'),
   patForm: document.getElementById('patForm'),
   patInput: document.getElementById('patInput'),
@@ -434,36 +439,6 @@ function renderFiles() {
   const folderPlusSvg = `<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/><line x1="12" y1="11" x2="12" y2="17"/><line x1="9" y1="14" x2="15" y2="14"/></svg>`;
   const infoSvg = `<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><line x1="12" y1="16" x2="12" y2="12"/><line x1="12" y1="8" x2="12.01" y2="8"/></svg>`;
 
-  const renderInsightsRow = (f) => {
-    if (!f.insights) return '';
-    const collabs = f.insights.collaborators || [];
-    const collabHtml = collabs.length
-      ? `<div class="collab-avatars" title="Other collaborators: ${escapeHtml(collabs.map((c) => c.handle).join(', '))}">
-          ${collabs
-            .slice(0, 4)
-            .map((c) =>
-              c.imgUrl
-                ? `<img class="collab-avatar" src="${escapeHtml(c.imgUrl)}" alt="${escapeHtml(c.handle)}" title="${escapeHtml(c.handle)}" />`
-                : `<span class="collab-avatar" title="${escapeHtml(c.handle)}">${escapeHtml((c.handle || 'C')[0].toUpperCase())}</span>`
-            )
-            .join('')}
-        </div>`
-      : '';
-    const verLabel = f.insights.latestVersionLabel
-      ? f.insights.latestVersionLabel
-      : `v${f.insights.versionCount || 1}`;
-    const hrs = f.insights.estimatedHours ? `~${f.insights.estimatedHours}h` : '';
-    return `
-      <div class="insights-row">
-        <div class="insight-badges">
-          <span class="insight-pill" title="Version history count">${escapeHtml(verLabel)}</span>
-          ${hrs ? `<span class="insight-pill" title="Estimated work hours from version timestamps">${escapeHtml(hrs)}</span>` : ''}
-        </div>
-        ${collabHtml}
-      </div>
-    `;
-  };
-
   const getFileFolderPills = (fileKey) => {
     const matching = state.folders.filter((fld) => (fld.fileKeys || []).includes(fileKey));
     if (matching.length === 0) return '';
@@ -520,11 +495,9 @@ function renderFiles() {
           f.source === 'pinned'
             ? `<button class="card-action-btn danger" data-remove-file="${escapeHtml(f.key)}" data-account-id="${escapeHtml(f.accountId)}" title="Remove from Figregator">${trashSvg}</button>`
             : '';
-        const hasCollabs = (f.insights?.collaborators?.length || 0) > 0;
-        const insightsHtml = renderInsightsRow(f);
 
         return `
-          <div class="file-card ${hasCollabs ? 'has-collaborators' : ''}" data-open-key="${escapeHtml(f.key)}" data-account-id="${escapeHtml(f.accountId)}" data-open-name="${escapeHtml(f.name)}">
+          <div class="file-card" data-open-key="${escapeHtml(f.key)}" data-account-id="${escapeHtml(f.accountId)}" data-open-name="${escapeHtml(f.name)}">
             <div class="file-thumb">
               ${thumb}
               <span class="open-badge">Open in Figma ↗</span>
@@ -533,7 +506,7 @@ function renderFiles() {
               <div class="file-title-row">
                 <div class="file-name">${escapeHtml(f.name)}</div>
                 <div class="file-actions-inline">
-                  <button class="card-action-btn" data-inspect-file="${escapeHtml(f.key)}" data-account-id="${escapeHtml(f.accountId)}" data-file-name="${escapeHtml(f.name)}" title="Check collaborators, version &amp; hours">${infoSvg}</button>
+                  <button class="card-action-btn" data-inspect-file="${escapeHtml(f.key)}" data-account-id="${escapeHtml(f.accountId)}" data-file-name="${escapeHtml(f.name)}" title="File details (created, version, hours, people)">${infoSvg}</button>
                   <button class="card-action-btn" data-assign-folder="${escapeHtml(f.key)}" data-file-name="${escapeHtml(f.name)}" title="Add to Folder">${folderPlusSvg}</button>
                   <button class="card-action-btn" data-copy-link="https://www.figma.com/design/${escapeHtml(f.key)}" title="Copy Figma Link">${copySvg}</button>
                   <a
@@ -549,7 +522,6 @@ function renderFiles() {
               </div>
               <div class="file-path">${escapeHtml(f.teamName)} › ${escapeHtml(f.projectName)}</div>
               ${folderPills}
-              ${insightsHtml}
               <div class="file-footer">
                 <div class="account-pill">
                   ${acctImg}
@@ -587,16 +559,15 @@ function renderFiles() {
           f.source === 'pinned'
             ? `<button class="mini-btn danger" data-remove-file="${escapeHtml(f.key)}" data-account-id="${escapeHtml(f.accountId)}">✕</button>`
             : '';
-        const hasCollabs = (f.insights?.collaborators?.length || 0) > 0;
         return `
-          <div class="file-row ${hasCollabs ? 'has-collaborators' : ''}" data-open-key="${escapeHtml(f.key)}" data-account-id="${escapeHtml(f.accountId)}" data-open-name="${escapeHtml(f.name)}">
+          <div class="file-row" data-open-key="${escapeHtml(f.key)}" data-account-id="${escapeHtml(f.accountId)}" data-open-name="${escapeHtml(f.name)}">
             <div class="row-thumb">${thumb}</div>
             <div class="file-name">${escapeHtml(f.name)}</div>
             <div class="file-path">${escapeHtml(f.teamName)} › ${escapeHtml(f.projectName)}</div>
             <div class="account-pill"><span>${escapeHtml(f.accountHandle)}</span></div>
             <div style="color:var(--text-muted);font-size:11px">${formatRelativeTime(f.lastOpenedAt || f.lastModified)}</div>
             <div style="display:flex;justify-content:flex-end;gap:6px;">
-              <button class="mini-btn" data-inspect-file="${escapeHtml(f.key)}" data-account-id="${escapeHtml(f.accountId)}" data-file-name="${escapeHtml(f.name)}">Info</button>
+              <button class="mini-btn" data-inspect-file="${escapeHtml(f.key)}" data-account-id="${escapeHtml(f.accountId)}" data-file-name="${escapeHtml(f.name)}">Details</button>
               <button class="mini-btn" data-assign-folder="${escapeHtml(f.key)}" data-file-name="${escapeHtml(f.name)}">Folder</button>
               <button class="mini-btn" data-copy-link="https://www.figma.com/design/${escapeHtml(f.key)}">Copy</button>
               ${delBtn}
@@ -1089,31 +1060,11 @@ els.filesContainer.addEventListener('click', async (e) => {
   const inspectBtn = e.target.closest('[data-inspect-file]');
   if (inspectBtn) {
     e.stopPropagation();
-    const key = inspectBtn.getAttribute('data-inspect-file');
-    const accountId = inspectBtn.getAttribute('data-account-id');
-    const fileName = inspectBtn.getAttribute('data-file-name') || key;
-    inspectBtn.disabled = true;
-    showToast(`Checking versions & collaborators for "${fileName}"...`);
-    try {
-      const res = await fetch(`/api/files/${encodeURIComponent(key)}/inspect`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ accountId }),
-      });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.error || 'Failed to inspect file');
-      const cCount = data.insights.collaborators?.length || 0;
-      showToast(
-        cCount > 0
-          ? `${cCount} other collaborator(s) · v${data.insights.versionCount} · ~${data.insights.estimatedHours}h`
-          : `Solo · v${data.insights.versionCount} · ~${data.insights.estimatedHours}h`
-      );
-      await fetchState();
-    } catch (err) {
-      showToast(err.message, true);
-    } finally {
-      inspectBtn.disabled = false;
-    }
+    openFileDetailsModal(
+      inspectBtn.getAttribute('data-inspect-file'),
+      inspectBtn.getAttribute('data-account-id'),
+      inspectBtn.getAttribute('data-file-name')
+    );
     return;
   }
 
@@ -1316,6 +1267,134 @@ els.oauthSettingsForm.addEventListener('submit', async (e) => {
     showToast('OAuth settings saved');
     await fetchState();
   }
+});
+
+function formatFullDate(iso) {
+  if (!iso) return '—';
+  const d = new Date(iso);
+  return Number.isNaN(d.getTime()) ? '—' : d.toLocaleString();
+}
+
+function renderFileDetailsBody(file, loading = false) {
+  if (loading) {
+    els.fileDetailsBody.innerHTML = `<div class="hint" style="padding: 18px 0; text-align: center;">Loading project details from Figma...</div>`;
+    return;
+  }
+
+  const ins = file?.insights || {};
+  const acc = state.accounts.find((a) => a.id === file?.accountId);
+  const createdStr = ins.createdAt
+    ? formatFullDate(ins.createdAt)
+    : 'Not exposed by Figma API (no saved version history)';
+  const modifiedStr = formatFullDate(ins.lastModified || file?.lastModified);
+  const versionStr = ins.latestVersionLabel
+    ? `${ins.latestVersionLabel} (${ins.versionCount} saved)`
+    : ins.versionCount
+      ? `${ins.versionCount} saved version(s)${ins.fileVersion ? ` · #${ins.fileVersion}` : ''}`
+      : ins.fileVersion
+        ? `#${ins.fileVersion}`
+        : '—';
+  const hoursStr =
+    ins.estimatedHours > 0
+      ? `~${ins.estimatedHours} hrs (est. from ${ins.versionCount} versions)`
+      : ins.inspectedAt
+        ? 'No version timestamps available'
+        : 'Click Refresh to check';
+
+  const people = Array.isArray(ins.people) && ins.people.length > 0
+    ? ins.people
+    : acc
+      ? [{ id: acc.id, handle: acc.handle, imgUrl: acc.imgUrl, email: acc.email || '', roles: ['Account'] }]
+      : [];
+
+  const peopleHtml = people
+    .map((p) => {
+      const avatar = p.imgUrl
+        ? `<img class="avatar" src="${escapeHtml(p.imgUrl)}" alt="" />`
+        : `<div class="avatar">${escapeHtml((p.handle || 'F')[0].toUpperCase())}</div>`;
+      const emailText = p.email ? escapeHtml(p.email) : 'Email hidden by Figma API';
+      return `
+        <div class="person-row">
+          <div class="person-meta">
+            ${avatar}
+            <div>
+              <div style="font-weight:600;">${escapeHtml(p.handle)}</div>
+              <div class="person-email">${emailText}</div>
+            </div>
+          </div>
+          <span class="source-badge" style="margin:0;">${escapeHtml((p.roles || []).join(' · '))}</span>
+        </div>
+      `;
+    })
+    .join('');
+
+  els.fileDetailsBody.innerHTML = `
+    <div class="details-grid">
+      <div class="detail-box">
+        <div class="detail-label">Created</div>
+        <div class="detail-value">${escapeHtml(createdStr)}</div>
+      </div>
+      <div class="detail-box">
+        <div class="detail-label">Last Modified</div>
+        <div class="detail-value">${escapeHtml(modifiedStr)}</div>
+      </div>
+      <div class="detail-box">
+        <div class="detail-label">Version</div>
+        <div class="detail-value">${escapeHtml(versionStr)}</div>
+      </div>
+      <div class="detail-box">
+        <div class="detail-label">Work Time</div>
+        <div class="detail-value">${escapeHtml(hoursStr)}</div>
+      </div>
+    </div>
+    <div class="sidebar-label" style="padding:0 0 6px;">People Working on This File (${people.length})</div>
+    <div class="people-list">${peopleHtml || '<div class="hint">No people info available.</div>'}</div>
+    <p class="micro-hint" style="margin-top:8px;">
+      Note: Figma's API only returns emails for your own connected accounts; contributor emails are hidden by Figma for privacy.
+    </p>
+  `;
+}
+
+async function refreshFileDetails(key, accountId) {
+  const file = state.files.find((f) => f.key === key && f.accountId === accountId);
+  renderFileDetailsBody(file, true);
+  els.refreshFileDetailsBtn.disabled = true;
+  els.refreshFileDetailsBtn.textContent = 'Refreshing...';
+  try {
+    const res = await fetch(`/api/files/${encodeURIComponent(key)}/inspect`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ accountId }),
+    });
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.error || 'Failed to fetch details');
+    await fetchState();
+    const updated = state.files.find((f) => f.key === key && f.accountId === accountId);
+    renderFileDetailsBody(updated, false);
+  } catch (err) {
+    showToast(err.message, true);
+    renderFileDetailsBody(file, false);
+  } finally {
+    els.refreshFileDetailsBtn.disabled = false;
+    els.refreshFileDetailsBtn.textContent = 'Refresh from Figma';
+  }
+}
+
+function openFileDetailsModal(key, accountId, fileName) {
+  state.detailsTarget = { key, accountId, fileName };
+  els.detailsFileName.textContent = fileName || 'File Details';
+  const file = state.files.find((f) => f.key === key && f.accountId === accountId);
+  openModal('fileDetailsModal');
+  if (file?.insights) {
+    renderFileDetailsBody(file, false);
+  } else {
+    refreshFileDetails(key, accountId);
+  }
+}
+
+els.refreshFileDetailsBtn.addEventListener('click', () => {
+  if (!state.detailsTarget) return;
+  refreshFileDetails(state.detailsTarget.key, state.detailsTarget.accountId);
 });
 
 // Cmd+K shortcut for search
