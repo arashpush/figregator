@@ -14,6 +14,7 @@ const DEFAULT_STORE = {
   },
   localFolders: [],
   folders: [],
+  commentsCache: [],
   accounts: [],
   files: [],
 };
@@ -39,6 +40,7 @@ export function loadStore() {
       oauthConfig: parsed.oauthConfig || { clientId: '', clientSecret: '' },
       localFolders,
       folders: Array.isArray(parsed.folders) ? parsed.folders : [],
+      commentsCache: Array.isArray(parsed.commentsCache) ? parsed.commentsCache : [],
       accounts: Array.isArray(parsed.accounts) ? parsed.accounts : [],
       files: Array.isArray(parsed.files) ? parsed.files : [],
     };
