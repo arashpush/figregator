@@ -15,6 +15,7 @@ const DEFAULT_STORE = {
   aiConfig: {
     provider: 'apple',
     apiKey: '',
+    apiKeys: [],
     model: '',
     customBaseUrl: '',
   },
@@ -23,6 +24,10 @@ const DEFAULT_STORE = {
   commentsCache: [],
   accounts: [],
   files: [],
+  externalFiles: [],
+  fileNotes: {},
+  pinnedItemKeys: [],
+  notifications: [],
 };
 
 export function loadStore() {
@@ -44,12 +49,26 @@ export function loadStore() {
         : [];
     return {
       oauthConfig: parsed.oauthConfig || { clientId: '', clientSecret: '' },
-      aiConfig: parsed.aiConfig || { provider: 'apple', apiKey: '', model: '', customBaseUrl: '' },
+      aiConfig: {
+        provider: parsed.aiConfig?.provider || 'apple',
+        apiKey: parsed.aiConfig?.apiKey || '',
+        apiKeys: Array.isArray(parsed.aiConfig?.apiKeys)
+          ? parsed.aiConfig.apiKeys
+          : parsed.aiConfig?.apiKey
+            ? [parsed.aiConfig.apiKey]
+            : [],
+        model: parsed.aiConfig?.model || '',
+        customBaseUrl: parsed.aiConfig?.customBaseUrl || '',
+      },
       localFolders,
       folders: Array.isArray(parsed.folders) ? parsed.folders : [],
       commentsCache: Array.isArray(parsed.commentsCache) ? parsed.commentsCache : [],
       accounts: Array.isArray(parsed.accounts) ? parsed.accounts : [],
       files: Array.isArray(parsed.files) ? parsed.files : [],
+      externalFiles: Array.isArray(parsed.externalFiles) ? parsed.externalFiles : [],
+      fileNotes: parsed.fileNotes && typeof parsed.fileNotes === 'object' ? parsed.fileNotes : {},
+      pinnedItemKeys: Array.isArray(parsed.pinnedItemKeys) ? parsed.pinnedItemKeys : [],
+      notifications: Array.isArray(parsed.notifications) ? parsed.notifications : [],
     };
   } catch (err) {
     console.error('Failed to load store:', err);

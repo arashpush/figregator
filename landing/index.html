@@ -1,0 +1,358 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Figregator — Every Figma account in one calm Mac hub</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Syne:wght@700;800&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="./styles.css" />
+</head>
+<body>
+  <!-- Dotted Background Canvas with Radial Pulse from Center Logo -->
+  <canvas id="dotMatrixCanvas" class="dot-matrix-canvas" aria-hidden="true"></canvas>
+
+  <!-- Full-Height Parallel Left & Right Grid Rails -->
+  <div class="page-rails" aria-hidden="true"></div>
+
+  <!-- Minimal Floating Navigation inside Grid -->
+  <nav class="navbar">
+    <div class="nav-inner">
+      <a href="#top" class="nav-brand">
+        <img src="./logo.png" alt="Figregator" class="nav-logo" />
+        <span>Figregator</span>
+        <span class="beta-tag">[BETA]</span>
+      </a>
+      <div class="nav-links">
+        <a href="#workspace">Features</a>
+        <a href="#download">Download</a>
+        <button type="button" class="nav-link-btn" id="openLandingFeedbackBtn">Feedback</button>
+      </div>
+      <div class="nav-actions">
+        <a href="https://github.com/arashpush/figregator/releases" target="_blank" rel="noreferrer" class="nav-cta">
+          Download
+        </a>
+      </div>
+    </div>
+  </nav>
+
+  <!-- Section 1: Hero -->
+  <header id="top" class="hero">
+    <div class="grid-cell hero-copy-cell">
+      <h1 class="hero-title hero-enter">
+        Every Figma account.<br />
+        <span id="heroAccentLine" class="hero-accent-line">One calm Mac hub.</span>
+      </h1>
+      <p class="hero-sub hero-enter">
+        Personal, studio, and client workspaces unified with live sync.
+      </p>
+      <div class="hero-actions hero-enter">
+        <a href="https://github.com/arashpush/figregator/releases" target="_blank" rel="noreferrer" class="btn-primary">
+          Download for macOS
+        </a>
+        <span class="os-soon-note">Windows coming soon</span>
+      </div>
+    </div>
+
+    <!-- Hero Motion Illustration (Breaks out wider & sits above grid rails) -->
+    <div class="concept-stage hero-enter" id="conceptStage" aria-label="Dynamic Figma accounts joining and syncing into Figregator">
+      <svg class="concept-lines" id="conceptSvg" viewBox="0 0 1340 450" fill="none" preserveAspectRatio="none">
+        <g id="conceptPathsLayer"></g>
+      </svg>
+
+      <!-- Dynamic Account Nodes + Figma Cursors -->
+      <div id="conceptNodesLayer"></div>
+
+      <!-- Center Circular App Icon (No gradient ring) -->
+      <div class="concept-hub" id="conceptHub">
+        <img src="./logo.png" alt="Figregator App Icon" class="hub-app-icon" />
+      </div>
+
+      <!-- Live Conceptual Event Ticker -->
+      <div class="concept-ticker" id="conceptTicker">
+        <span class="ticker-dot" id="tickerDot"></span>
+        <span id="tickerText">New comment in Kinetix Design System</span>
+      </div>
+    </div>
+  </header>
+
+  <!-- Section 2: 6 Windowed Grid Cells inside Rails -->
+  <section id="workspace" class="grid-section">
+    <div class="grid-cell grid-cell-flush">
+      <div class="section-head section-head-padded">
+        <h2>Inside the Workspace</h2>
+        <p>Six focused workflows built to remove multi-account friction.</p>
+      </div>
+
+      <div class="values-grid">
+        <article class="value-card" style="--title-color:#0d99ff;">
+          <div class="value-stage stage-accounts-min">
+            <div class="min-acc-list" id="animAccList">
+              <div class="min-acc-pill active">
+                <span class="ui-draw-ico">✎</span>
+                <span>Kinetix Design System</span>
+              </div>
+              <div class="min-acc-pill">
+                <span class="ui-draw-ico">✎</span>
+                <span>Northstar Mobile App</span>
+              </div>
+            </div>
+            <div class="min-dock-row">
+              <span>Accounts</span>
+              <div class="ui-stack">
+                <span class="ui-stack-dot" style="background:#0d99ff;">M</span>
+                <span class="ui-stack-dot" style="background:#a259ff;">L</span>
+                <span class="ui-stack-dot" style="background:#0acf83;">S</span>
+                <span class="ui-stack-dot ui-stack-more">+3</span>
+              </div>
+            </div>
+          </div>
+          <div class="value-copy">
+            <h3>Calm Accounts dock<br />&amp; Pinned Projects</h3>
+            <p>All workspaces tuck into the bottom-left dock, while favorite files stay pinned with Draw icons.</p>
+          </div>
+        </article>
+
+        <article class="value-card" style="--title-color:#a259ff;">
+          <div class="value-stage">
+            <div class="ui-paste-bar">
+              <span class="ui-paste-url">External · figma.com/design/k9Px...</span>
+              <span class="ui-scan-pill" id="animOwnerStatus">Checking access...</span>
+            </div>
+            <div class="ui-owner-probes">
+              <div class="ui-probe-row" id="probeViewer">
+                <span class="ui-av" style="background:#a259ff;">L</span>
+                <span>leo@kinetix.io</span>
+                <span class="ui-role-tag">viewer</span>
+              </div>
+              <div class="ui-probe-row matched" id="probeOwner">
+                <span class="ui-av" style="background:#0d99ff;">M</span>
+                <span>maya@northstar.co</span>
+                <span class="ui-role-tag owner">access granted ✓</span>
+              </div>
+            </div>
+          </div>
+          <div class="value-copy">
+            <h3>External Files &amp;<br />auto access alerts</h3>
+            <p>Track shared links from teammates and clients with owner emails and instant access notifications.</p>
+          </div>
+        </article>
+
+        <article class="value-card" style="--title-color:#0acf83;">
+          <div class="value-stage">
+            <div class="ui-search-pill">
+              <span style="opacity:0.45;">⌕</span>
+              <span class="ui-typed-text" id="animSearchTyped">design system</span>
+              <span class="ui-cursor"></span>
+            </div>
+            <div class="ui-search-results" id="animSearchResults">
+              <div class="ui-s-row">
+                <div class="ui-s-left">
+                  <span class="ui-type-pill">FILE</span>
+                  <strong>Kinetix Design System</strong>
+                  <span class="ui-s-owner"><span class="ui-av-xs" style="background:#a259ff;">L</span>leo@kinetix.io</span>
+                </div>
+              </div>
+              <div class="ui-s-row">
+                <div class="ui-s-left">
+                  <span class="ui-type-pill">FILE</span>
+                  <strong>Orbit UI Tokens</strong>
+                  <span class="ui-s-owner"><span class="ui-av-xs" style="background:#0acf83;">S</span>sam@orbit.app</span>
+                </div>
+              </div>
+            </div>
+          </div>
+          <div class="value-copy">
+            <h3>Search files,<br />emails &amp; notes</h3>
+            <p>Search projects, folders, owner emails, and personal file notes in one unified list.</p>
+          </div>
+        </article>
+
+        <article class="value-card" style="--title-color:#1abcfe;">
+          <div class="value-stage">
+            <div class="ui-comment-card-anim" id="animCommentCard">
+              <div class="ui-c-top">
+                <span class="ui-triage-pill urgent" id="animCommentBadge">Urgent</span>
+                <span class="ui-checking-dot">Live sync</span>
+              </div>
+              <div class="ui-c-msg" id="animCommentMsg">Increase contrast on primary CTA in dark mode</div>
+            </div>
+            <div class="ui-c-footer-row">
+              <div class="ui-c-outside" id="animCommentOutside">
+                <span class="ui-av-xs" style="background:#1abcfe;">E</span>
+                <strong>Elena Vance</strong>
+                <span>on Kinetix · 2m ago</span>
+              </div>
+              <span class="ui-hover-open-pill">Open in Figma ↗</span>
+            </div>
+          </div>
+          <div class="value-copy">
+            <h3>Chat-bubble comments<br />&amp; Mac alerts</h3>
+            <p>Unresolved comments appear in clean chat bubbles with live background checks and native Mac alerts.</p>
+          </div>
+        </article>
+
+        <article class="value-card" style="--title-color:#f59e0b;">
+          <div class="value-stage">
+            <div class="ui-bubbles-stack" id="animBubblesStack">
+              <div class="ui-bubble-yellow">
+                <span>💬</span>
+                <span>3 new comments</span>
+              </div>
+              <div class="ui-bubble-blue">
+                <span>📝</span>
+                <span id="animNotePreview">Waiting for client sign-off on v2</span>
+              </div>
+            </div>
+            <div class="ui-sync-box" style="padding:11px 14px;">
+              <div class="ui-sync-top" style="font-size:12px;">
+                <strong>Northstar — Mobile.fig</strong>
+                <span class="ui-lag-badge" id="animLagBadge">Behind 2h</span>
+              </div>
+              <div class="ui-progress-track">
+                <div class="ui-progress-bar" id="animProgressBar"></div>
+              </div>
+            </div>
+          </div>
+          <div class="value-copy">
+            <h3>Card notes, badges<br />&amp; .fig sync tracker</h3>
+            <p>Attach chat-bubble notes to any file, spot new comments at a glance, and track local backups.</p>
+          </div>
+        </article>
+
+        <article class="value-card" style="--title-color:#f24e1e;">
+          <div class="value-stage">
+            <div class="ui-folders-anim" id="animFoldersStage">
+              <div class="ui-folder-chip active" style="--fc:#0d99ff;">
+                <span class="ui-f-dot"></span>
+                <span>Northstar Launch</span>
+                <span class="ui-f-cnt">4</span>
+              </div>
+              <div class="ui-folder-chip" style="--fc:#a259ff;">
+                <span class="ui-f-dot"></span>
+                <span>Design Tokens</span>
+                <span class="ui-f-cnt">6</span>
+              </div>
+              <div class="ui-folder-chip" style="--fc:#0acf83;">
+                <span class="ui-f-dot"></span>
+                <span>Client Handoffs</span>
+                <span class="ui-f-cnt">3</span>
+              </div>
+            </div>
+          </div>
+          <div class="value-copy">
+            <h3>Pinterest Masonry<br />&amp; colored folders</h3>
+            <p>Group files across any account into colored folders and right-click any card for instant actions.</p>
+          </div>
+        </article>
+
+        <!-- 7: Unlimited Multi-Account Connections -->
+        <article class="value-card" style="--title-color:#14b8a6;">
+          <div class="value-stage">
+            <div class="ui-multi-acc-anim">
+              <div class="ui-conn-row">
+                <span class="ui-av" style="background:#0d99ff;">M</span>
+                <span>maya@northstar.co</span>
+                <span class="ui-auth-tag">OAuth 2.0</span>
+              </div>
+              <div class="ui-conn-row">
+                <span class="ui-av" style="background:#a259ff;">L</span>
+                <span>leo@kinetix.io</span>
+                <span class="ui-auth-tag">PAT Token</span>
+              </div>
+              <div class="ui-conn-row">
+                <span class="ui-av" style="background:#14b8a6;">T</span>
+                <span>theo@foundry.co</span>
+                <span class="ui-auth-tag">OAuth 2.0</span>
+              </div>
+            </div>
+          </div>
+          <div class="value-copy">
+            <h3>Unlimited Figma<br />accounts in one place</h3>
+            <p>Connect personal, studio, and client accounts via OAuth 2.0 or Personal Access Token with zero switching.</p>
+          </div>
+        </article>
+
+        <!-- 8: Project Creation & Handoff Packs -->
+        <article class="value-card" style="--title-color:#ec4899;">
+          <div class="value-stage">
+            <div class="ui-project-create-anim">
+              <div class="ui-create-bar">
+                <span>+ New Project Folder</span>
+                <span class="ui-color-dots">
+                  <i style="background:#0d99ff;"></i>
+                  <i style="background:#ec4899;"></i>
+                  <i style="background:#0acf83;"></i>
+                </span>
+              </div>
+              <div class="ui-handoff-row">
+                <span>📄 Handoff_Pack.md</span>
+                <span class="ui-export-pill">Exported ✓</span>
+              </div>
+            </div>
+          </div>
+          <div class="value-copy">
+            <h3>Create project folders<br />&amp; Handoff Packs</h3>
+            <p>Spin up new cross-account project folders in seconds and export clean Markdown handoff summaries.</p>
+          </div>
+        </article>
+      </div>
+    </div>
+  </section>
+
+  <!-- Section 3: Clean Download Section inside Grid -->
+  <section id="download" class="grid-section">
+    <div class="grid-cell download-section">
+      <img src="./logo.png" alt="Figregator" class="download-float-logo" />
+      <h2>Ready for a calmer<br />Figma workflow?</h2>
+      <p>
+        Native macOS app with local-first storage, live Mac notifications, and instant opening in Figma.app.
+      </p>
+      <div class="hero-actions">
+        <a href="https://github.com/arashpush/figregator/releases" target="_blank" rel="noreferrer" class="btn-primary">
+          Download for macOS
+        </a>
+        <span class="os-soon-note">Windows coming soon</span>
+      </div>
+    </div>
+  </section>
+
+  <footer class="grid-section">
+    <div class="grid-cell footer">
+      <span>Figregator [BETA] · macOS</span>
+      <div class="footer-right">
+        <button type="button" class="footer-link-btn" id="footerFeedbackBtn">Send Feedback</button>
+      </div>
+    </div>
+  </footer>
+
+  <!-- Landing Feedback Modal -->
+  <div class="modal-backdrop hidden" id="landingFeedbackModal">
+    <div class="modal-box">
+      <div class="modal-head">
+        <h3>Send Feedback</h3>
+        <button type="button" class="modal-close" id="closeFeedbackModalBtn">✕</button>
+      </div>
+      <form id="landingFeedbackForm">
+        <label class="field-lbl">Category</label>
+        <select id="landingFeedbackCat" class="field-ctrl">
+          <option value="bug">Bug Report</option>
+          <option value="feature">Feature Request</option>
+          <option value="design">UI / Design</option>
+          <option value="other">Other</option>
+        </select>
+        <label class="field-lbl">Title</label>
+        <input type="text" id="landingFeedbackTitle" class="field-ctrl" placeholder="Short summary..." required />
+        <label class="field-lbl">Details</label>
+        <textarea id="landingFeedbackBody" class="field-ctrl" rows="4" placeholder="Tell us what happened or what you'd love to see..."></textarea>
+        <div class="modal-foot">
+          <button type="submit" class="btn-primary">Submit Feedback</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <script src="./app.js"></script>
+</body>
+</html>

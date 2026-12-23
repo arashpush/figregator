@@ -7,6 +7,10 @@
   <link rel="stylesheet" href="/styles.css" />
 </head>
 <body>
+  <!-- Slim Zebra-Stripe Global Activity Bar (pushes app down when busy) -->
+  <div id="globalActivityBar" class="global-activity-bar" aria-live="polite">
+    <span id="globalActivityText">Working...</span>
+  </div>
   <div class="app-shell">
     <!-- Minimal Framer-style Sidebar -->
     <aside class="sidebar">
@@ -15,7 +19,7 @@
           <img src="/logo.png" alt="Figregator" />
         </div>
         <div class="brand-meta">
-          <div class="brand-title">Figregator</div>
+          <div class="brand-title">Figregator <span class="beta-badge">[BETA]</span></div>
           <div class="brand-sub" id="totalFilesBadge">0 files</div>
         </div>
         <button class="icon-ghost-btn" id="openSettingsBtn" title="Settings (Local .fig, OAuth, About &amp; Updates)">
@@ -50,37 +54,56 @@
           <span class="nav-text">Local .fig</span>
           <span class="nav-count" id="localCount">0</span>
         </button>
+
+        <button class="nav-item" id="navExternalBtn">
+          <svg class="nav-svg" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9">
+            <path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/>
+            <path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/>
+          </svg>
+          <span class="nav-text">External Files</span>
+          <span class="nav-count" id="externalCount">0</span>
+        </button>
       </div>
 
-      <div class="sidebar-section">
+      <div class="sidebar-section hidden" id="pinnedSection">
         <div class="sidebar-header-row">
-          <span class="sidebar-label">Folders</span>
-          <div style="display:flex;gap:2px;">
-            <button class="icon-ghost-btn" id="aiSuggestFoldersBtn" title="AI Auto-Group Files into Folders">
-              <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                <path d="M12 3l1.9 5.8L20 10.7l-5 3.9 1.8 5.9L12 17l-4.8 3.5L9 14.6l-5-3.9 6.1-1.9z"/>
-              </svg>
-            </button>
-            <button class="icon-ghost-btn" id="openCreateFolderBtn" title="New Folder">
-              <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2">
-                <path d="M12 5v14M5 12h14"/>
-              </svg>
-            </button>
-          </div>
+          <span class="sidebar-label">Pinned Projects</span>
         </div>
-        <div id="foldersList" class="folders-list"></div>
+        <div id="pinnedList" class="folders-list"></div>
       </div>
 
       <div class="sidebar-section flex-grow">
         <div class="sidebar-header-row">
-          <span class="sidebar-label">Accounts</span>
-          <button class="icon-ghost-btn" id="openAddAccountBtn" title="Add Figma Account">
+          <span class="sidebar-label">Folders</span>
+          <button class="icon-ghost-btn" id="openCreateFolderBtn" title="New Folder">
             <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2">
               <path d="M12 5v14M5 12h14"/>
             </svg>
           </button>
         </div>
-        <div id="accountsList" class="accounts-list"></div>
+        <div id="foldersList" class="folders-list"></div>
+      </div>
+
+      <div class="sidebar-accounts-dock" id="accountsDock">
+        <div class="accounts-popover hidden" id="accountsPopover">
+          <div class="accounts-popover-header">
+            <span>Accounts</span>
+            <button class="btn-add-account-inline" id="openAddAccountBtn" type="button" title="Add Figma Account">
+              <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4">
+                <path d="M12 5v14M5 12h14"/>
+              </svg>
+              <span>Add</span>
+            </button>
+          </div>
+          <div id="accountsList" class="accounts-list"></div>
+        </div>
+        <button class="accounts-trigger" id="accountsTriggerBtn" type="button" title="Manage Figma accounts">
+          <div class="accounts-trigger-left">
+            <span class="accounts-trigger-label">Accounts</span>
+            <span class="accounts-trigger-sub hidden" id="accountsFilterSub"></span>
+          </div>
+          <div class="avatar-stack" id="accountsAvatarStack"></div>
+        </button>
       </div>
     </aside>
 
@@ -111,41 +134,25 @@
         </div>
 
         <div class="topbar-controls">
-          <div class="custom-select-wrap" id="customFilterWrap">
-            <button type="button" class="capsule-select-btn" id="customFilterBtn">
-              <span id="customFilterLabel">Last Used</span>
-              <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2">
-                <polyline points="6 9 12 15 18 9"/>
-              </svg>
-            </button>
-            <div class="custom-dropdown hidden" id="customFilterMenu"></div>
-          </div>
-
-          <div class="view-toggle" id="viewToggleGroup">
-            <button class="toggle-btn active" id="gridViewBtn" data-tip="Grid View">
+          <div class="notif-dock" id="notificationsDock">
+            <button class="circle-icon-btn notif-btn" id="notificationsBtn" data-tip="Notifications">
               <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                <rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/>
-                <rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/>
+                <path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/>
+                <path d="M13.73 21a2 2 0 0 1-3.46 0"/>
               </svg>
+              <span class="notif-badge hidden" id="notificationsBadge">0</span>
             </button>
-            <button class="toggle-btn" id="listViewBtn" data-tip="List View">
-              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                <path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01"/>
-              </svg>
-            </button>
+            <div class="notif-popover hidden" id="notificationsPopover">
+              <div class="notif-popover-header">
+                <span>Notifications</span>
+                <div style="display:flex;gap:6px;">
+                  <button type="button" class="mini-btn" id="markAllNotifsReadBtn">Mark read</button>
+                  <button type="button" class="mini-btn" id="clearNotifsBtn">Clear</button>
+                </div>
+              </div>
+              <div id="notificationsList" class="notif-list"></div>
+            </div>
           </div>
-
-          <button class="circle-icon-btn" id="toggleImagesBtn" data-tip="Hide Previews">
-            <svg id="toggleImagesIcon" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-              <rect x="3" y="3" width="18" height="18" rx="3"/><circle cx="8.5" cy="8.5" r="1.5"/><polyline points="21 15 16 10 5 21"/>
-            </svg>
-          </button>
-
-          <button class="circle-icon-btn" id="toggleThemeBtn" data-tip="Light Mode">
-            <svg id="themeIcon" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-              <circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/>
-            </svg>
-          </button>
 
           <button class="circle-icon-btn primary" id="openQuickAddBtn" data-tip="Add Link">
             <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3">
@@ -169,6 +176,14 @@
       <section class="content-scroll">
         <div id="clipboardBanner" class="smart-pill-banner hidden"></div>
         <div id="radarBanner" class="smart-pill-banner radar hidden"></div>
+        <div id="downloadProgressBanner" class="download-progress-banner hidden"></div>
+        <div id="externalFilesHeader" class="external-section-header hidden">
+          <div>
+            <h2>External Files</h2>
+            <p>Files that don't belong to your accounts or were shared with you by others.</p>
+          </div>
+          <button type="button" class="btn btn-primary" id="openAddExternalInlineBtn">+ Add External File</button>
+        </div>
         <div id="activeFilterBar" class="active-filter-bar hidden"></div>
         <div id="emptyState" class="empty-state hidden"></div>
         <div id="filesContainer" class="files-grid"></div>
@@ -375,28 +390,84 @@
 
   <!-- Unified Settings Modal -->
   <div class="modal-backdrop hidden" id="settingsModal">
-    <div class="modal" style="max-width: 500px;">
+    <div class="modal settings-modal">
       <div class="modal-header">
-        <h2>Settings</h2>
+        <div>
+          <h2>Settings</h2>
+          <div class="modal-sub">Preferences, AI providers, local backups &amp; feedback</div>
+        </div>
         <button class="icon-ghost-btn" data-close="settingsModal">✕</button>
       </div>
-      <div class="tabs" id="settingsTabs">
-        <button class="tab-btn active" data-settings-tab="settingsAiTab">AI</button>
+      <div class="tabs settings-tabs-bar" id="settingsTabs">
+        <button class="tab-btn active" data-settings-tab="settingsGeneralTab">General</button>
+        <button class="tab-btn" data-settings-tab="settingsAiTab">AI</button>
         <button class="tab-btn" data-settings-tab="settingsLocalTab">Local .fig</button>
-        <button class="tab-btn" data-settings-tab="settingsOAuthTab">OAuth 2.0</button>
+        <button class="tab-btn" data-settings-tab="settingsOAuthTab">OAuth</button>
+        <button class="tab-btn" data-settings-tab="settingsSupportTab">Support</button>
+        <button class="tab-btn" data-settings-tab="settingsFeedbackTab">Feedback</button>
         <button class="tab-btn" data-settings-tab="settingsAboutTab">About</button>
       </div>
 
-      <div id="settingsAiTab" class="settings-pane">
+      <div id="settingsGeneralTab" class="settings-pane">
+        <p class="hint">Customize the look and layout of Figregator.</p>
+        <div class="sources-list" style="margin-top: 0;">
+          <div class="source-item">
+            <div>
+              <div style="font-weight:600;">Appearance</div>
+              <div style="font-size:12px;color:var(--text-muted);">Switch between Dark and Light mode</div>
+            </div>
+            <button type="button" class="btn btn-secondary" id="toggleThemeBtn">Dark Mode</button>
+          </div>
+          <div class="source-item">
+            <div>
+              <div style="font-weight:600;">Project Thumbnails</div>
+              <div style="font-size:12px;color:var(--text-muted);">Show or hide preview images on cards &amp; list</div>
+            </div>
+            <button type="button" class="btn btn-secondary" id="toggleImagesBtn">Previews: On</button>
+          </div>
+          <div class="source-item">
+            <div>
+              <div style="font-weight:600;">Source Layout</div>
+              <div style="font-size:12px;color:var(--text-muted);">Display sources as Masonry Grid or compact List</div>
+            </div>
+            <div class="view-toggle" id="viewToggleGroup">
+              <button type="button" class="toggle-btn active" id="gridViewBtn">Grid</button>
+              <button type="button" class="toggle-btn" id="listViewBtn">List</button>
+            </div>
+          </div>
+          <div class="source-item">
+            <div>
+              <div style="font-weight:600;">Sort Sources By</div>
+              <div style="font-size:12px;color:var(--text-muted);">Default ordering for files and projects</div>
+            </div>
+            <select id="settingsSortSelect" class="text-input tall-select" style="width:auto;min-width:155px;">
+              <option value="used">Last Used</option>
+              <option value="modified">Last Modified</option>
+              <option value="today">Updated Today</option>
+              <option value="week">Updated This Week</option>
+              <option value="name">Name (A–Z)</option>
+            </select>
+          </div>
+          <div class="source-item">
+            <div>
+              <div style="font-weight:600;">macOS Notifications</div>
+              <div style="font-size:12px;color:var(--text-muted);" id="notifPermissionLabel">Permission: Checking...</div>
+            </div>
+            <button type="button" class="btn btn-secondary" id="requestNotifPermBtn">Enable</button>
+          </div>
+        </div>
+      </div>
+
+      <div id="settingsAiTab" class="settings-pane hidden">
         <p class="hint">
-          Choose <strong>Apple Intelligence</strong> (free, on-device) or connect a free/paid API key for AI comment grading, smart folder grouping, semantic search, and handoff notes.
+          Use <strong>Apple Intelligence</strong> (free, on-device) or add multiple API keys (one per line) to distribute requests and auto-rotate on rate limits.
         </p>
         <form id="aiSettingsForm">
           <label class="field-label">AI Provider</label>
-          <select id="aiProviderSelect" class="text-input">
+          <select id="aiProviderSelect" class="text-input tall-select">
             <option value="apple">Apple Intelligence (On-Device · Free)</option>
-            <option value="gemini">Google Gemini (Free / Paid API Key)</option>
-            <option value="groq">Groq (Free / Paid API Key)</option>
+            <option value="gemini">Google Gemini (3.8 / 2.5 · Free &amp; Paid)</option>
+            <option value="groq">Groq (Free &amp; Paid API Key)</option>
             <option value="openrouter">OpenRouter (Free &amp; Paid Models)</option>
             <option value="openai">OpenAI (Paid API Key)</option>
             <option value="anthropic">Anthropic Claude (Paid API Key)</option>
@@ -404,8 +475,8 @@
           </select>
 
           <div id="aiApiKeyWrap">
-            <label class="field-label">API Key</label>
-            <input type="password" id="aiApiKeyInput" class="text-input" placeholder="Paste API key (kept local)" />
+            <label class="field-label">API Keys (one per line — auto-rotates across keys)</label>
+            <textarea id="aiApiKeysInput" class="text-input" rows="3" placeholder="Paste 1 or more API keys, one per line..."></textarea>
           </div>
 
           <div id="aiCustomUrlWrap" class="hidden">
@@ -414,8 +485,14 @@
           </div>
 
           <div id="aiModelWrap">
-            <label class="field-label">Model (optional — leave blank for smart default)</label>
-            <input type="text" id="aiModelInput" class="text-input" placeholder="e.g. gemini-2.5-flash, gpt-4o-mini" />
+            <div style="display:flex;align-items:center;justify-content:space-between;margin:10px 0 6px;">
+              <label class="field-label" style="margin:0;">Model</label>
+              <button type="button" class="mini-btn" id="fetchAiModelsBtn">Fetch Models</button>
+            </div>
+            <select id="aiModelSelect" class="text-input tall-select" style="margin-bottom:8px;">
+              <option value="">Smart Default</option>
+            </select>
+            <input type="text" id="aiModelInput" class="text-input" placeholder="Or type model ID (e.g. gemini-3.8-pro, gemini-3.8-flash)" />
           </div>
 
           <div class="modal-actions" style="justify-content: space-between;">
@@ -427,16 +504,17 @@
 
       <div id="settingsLocalTab" class="settings-pane hidden">
         <p class="hint">
-          Watch Mac folders containing <code>.fig</code> files saved via Figma's <strong>Save local copy</strong>.
+          Watch multiple Mac folders containing <code>.fig</code> files saved via Figma's <strong>Save local copy</strong>.
         </p>
-        <form id="localFolderForm" class="inline-form">
-          <input type="text" id="localFolderInput" class="text-input" placeholder="~/Documents/Figma Backups" required />
-          <button type="submit" class="btn btn-primary">Add</button>
+        <form id="localFolderForm">
+          <textarea id="localFolderInput" class="text-input" rows="2" placeholder="Paste one or more folder paths (one per line)..."></textarea>
+          <div style="margin-top: 8px; display: flex; gap: 6px; flex-wrap: wrap;">
+            <button type="button" class="btn btn-secondary" id="pickLocalFoldersBtn">Choose Folders...</button>
+            <button type="submit" class="btn btn-primary">Add Paths</button>
+            <button type="button" class="mini-btn" id="addDefaultBackupFolderBtn">+ ~/Documents/Figma Backups</button>
+            <button type="button" class="mini-btn" id="addDownloadsFolderBtn">+ ~/Downloads</button>
+          </div>
         </form>
-        <div style="margin-top: 8px; display: flex; gap: 6px; flex-wrap: wrap;">
-          <button type="button" class="mini-btn" id="addDefaultBackupFolderBtn">+ ~/Documents/Figma Backups</button>
-          <button type="button" class="mini-btn" id="addDownloadsFolderBtn">+ ~/Downloads</button>
-        </div>
         <div class="sources-list-wrap">
           <div class="sidebar-label" style="padding: 0;">Watched Folders</div>
           <div id="localFoldersList" class="sources-list"></div>
@@ -455,6 +533,50 @@
           <input type="password" id="oauthClientSecretInput" class="text-input" placeholder="Figma Client Secret" />
           <div class="modal-actions">
             <button type="submit" class="btn btn-primary">Save</button>
+          </div>
+        </form>
+      </div>
+
+      <div id="settingsSupportTab" class="settings-pane hidden">
+        <p class="hint">
+          Support <strong>Figregator</strong> development via Crypto <span class="source-badge" style="margin-left:4px;">TEST / DEMO</span>
+        </p>
+        <label class="field-label">Select Network</label>
+        <select id="donateNetworkSelect" class="text-input tall-select" style="margin-bottom: 12px;">
+          <option value="usdt">USDT (TRC20 — Test Address)</option>
+          <option value="ton">TON (The Open Network — Test)</option>
+          <option value="eth">Ethereum (ERC20 — Test)</option>
+          <option value="btc">Bitcoin (BTC — Test)</option>
+        </select>
+        <div class="donate-card">
+          <div id="donateQrBox" class="donate-qr"></div>
+          <div style="min-width:0;flex:1;">
+            <div style="font-weight:600;margin-bottom:4px;" id="donateNetTitle">USDT (TRC20 · Test)</div>
+            <div id="donateAddressText" style="font-family:ui-monospace,Menlo,monospace;font-size:11.5px;color:var(--text-muted);word-break:break-all;margin-bottom:10px;"></div>
+            <button type="button" class="btn btn-secondary" id="copyDonateAddressBtn" style="padding:6px 12px;font-size:12px;">Copy Address</button>
+          </div>
+        </div>
+      </div>
+
+      <div id="settingsFeedbackTab" class="settings-pane hidden">
+        <p class="hint">
+          Share a bug report, UX suggestion, or feature idea for Figregator Beta.
+        </p>
+        <form id="feedbackForm">
+          <label class="field-label">Category</label>
+          <select id="feedbackCategorySelect" class="text-input tall-select">
+            <option value="bug">Bug Report</option>
+            <option value="feature">Feature Request</option>
+            <option value="design">UI / Design Polish</option>
+            <option value="other">General Feedback</option>
+          </select>
+          <label class="field-label">Title</label>
+          <input type="text" id="feedbackTitleInput" class="text-input" placeholder="Short summary of your feedback..." required />
+          <label class="field-label">Details</label>
+          <textarea id="feedbackBodyInput" class="text-input" rows="4" placeholder="What happened or what would make Figregator better?"></textarea>
+          <div class="modal-actions" style="justify-content: space-between;">
+            <button type="button" class="btn btn-secondary" id="copyDiagnosticsBtn">Copy Diagnostics</button>
+            <button type="submit" class="btn btn-primary">Send on GitHub ↗</button>
           </div>
         </form>
       </div>
@@ -490,10 +612,59 @@
             <span id="updateStatusText" style="font-size:12px;color:var(--text-muted);">Not checked yet</span>
           </div>
         </div>
+        <div class="sidebar-label" style="padding:0 0 6px;">Changelog &amp; Updates</div>
+        <div class="changelog-list">
+          <div class="changelog-item"><strong>v1.2.0</strong> — Multi-key AI rotation, live model fetch (incl. Gemini 3.8), in-app .fig downloader with progress &amp; sync lag tracker, Light Mode, unified search list &amp; tinted folder accents.</div>
+          <div class="changelog-item"><strong>v1.1.0</strong> — Apple Intelligence on-device AI, Comments Inbox &amp; AI Triage, colored cross-account Folders, File Details modal, Activity Radar &amp; Clipboard Auto-Catch.</div>
+          <div class="changelog-item"><strong>v1.0.0</strong> — Initial release: Multi-account Figma hub, smart link auto-detection, local .fig watcher &amp; native macOS app.</div>
+        </div>
         <div class="modal-actions" style="justify-content: flex-start;">
           <button type="button" class="btn btn-secondary" id="checkUpdateBtn">Check for Updates</button>
         </div>
       </div>
+    </div>
+  </div>
+
+  <!-- Add External File Modal -->
+  <div class="modal-backdrop hidden" id="addExternalModal">
+    <div class="modal" style="max-width: 440px;">
+      <div class="modal-header">
+        <h2>Add External File</h2>
+        <button class="icon-ghost-btn" data-close="addExternalModal">✕</button>
+      </div>
+      <p class="hint">Save a Figma file link shared with you by a teammate or client, along with who owns it.</p>
+      <form id="addExternalForm">
+        <label class="field-label">Figma File URL</label>
+        <input type="text" id="externalUrlInput" class="text-input" placeholder="https://www.figma.com/design/..." required />
+        <label class="field-label">File Title (optional — auto-detected from Figma)</label>
+        <input type="text" id="externalFileNameInput" class="text-input" placeholder="Auto-detected if left blank" />
+        <label class="field-label">Owner Name (optional — auto-detected if accessible)</label>
+        <input type="text" id="externalOwnerNameInput" class="text-input" placeholder="e.g. Elena Vance" />
+        <label class="field-label">Owner Email</label>
+        <input type="email" id="externalOwnerEmailInput" class="text-input" placeholder="e.g. elena@client.com" />
+        <div class="modal-actions">
+          <button type="button" class="btn btn-secondary" data-close="addExternalModal">Cancel</button>
+          <button type="submit" class="btn btn-primary" id="saveExternalBtn">Add External File</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- File Note Modal -->
+  <div class="modal-backdrop hidden" id="fileNoteModal">
+    <div class="modal" style="max-width: 420px;">
+      <div class="modal-header">
+        <h2 id="fileNoteTitle">File Note</h2>
+        <button class="icon-ghost-btn" data-close="fileNoteModal">✕</button>
+      </div>
+      <form id="fileNoteForm">
+        <label class="field-label">Note (appears as a chat bubble on this card)</label>
+        <textarea id="fileNoteInput" class="text-input" rows="3" placeholder="e.g. Waiting for client sign-off on v2..."></textarea>
+        <div class="modal-actions" style="justify-content: space-between;">
+          <button type="button" class="btn btn-secondary" id="clearFileNoteBtn">Clear Note</button>
+          <button type="submit" class="btn btn-primary">Save Note</button>
+        </div>
+      </form>
     </div>
   </div>
 
@@ -504,8 +675,9 @@
     <button type="button" class="context-menu-item danger" id="ctxDeleteFolderBtn">Delete Folder</button>
   </div>
 
-  <!-- List Row 3-Dots Action Menu -->
+  <!-- List Row 3-Dots Action Menu & Custom Card Right-Click Context Menu -->
   <div id="rowActionMenu" class="context-menu hidden"></div>
+  <div id="cardContextMenu" class="context-menu hidden"></div>
 
   <div id="toast" class="toast hidden"></div>
 

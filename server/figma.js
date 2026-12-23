@@ -335,6 +335,26 @@ export async function syncAccountFiles(account, store) {
     ) {
       cf.changedSinceLastSync = true;
       cf.previousLastModified = prev.lastModified;
+      store.notifications = Array.isArray(store.notifications) ? store.notifications : [];
+      const notifId = `notif_upd_${cf.key}_${cf.lastModified}`;
+      if (!store.notifications.some((n) => n.id === notifId)) {
+        store.notifications.unshift({
+          id: notifId,
+          type: 'file_updated',
+          title: 'Source Updated',
+          message: `${cf.name} was updated on Figma`,
+          actorName: account.handle || 'Figma',
+          actorImg: account.imgUrl || '',
+          fileName: cf.name,
+          accountHandle: account.handle || '',
+          accountEmail: account.email || '',
+          fileKey: cf.key,
+          accountId: account.id,
+          createdAt: new Date().toISOString(),
+          read: false,
+        });
+        store.notifications = store.notifications.slice(0, 50);
+      }
     } else if (prev?.changedSinceLastSync) {
       cf.changedSinceLastSync = true;
     }

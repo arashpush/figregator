@@ -1,7 +1,15 @@
 import Cocoa
 import WebKit
+import UserNotifications
 
-final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavigationDelegate, WKUIDelegate, WKScriptMessageHandler, WKDownloadDelegate {
+final class DragStripView: NSView {
+    override var mouseDownCanMoveWindow: Bool { true }
+    override func mouseDown(with event: NSEvent) {
+        window?.performDrag(with: event)
+    }
+}
+
+final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavigationDelegate, WKUIDelegate, WKScriptMessageHandler, WKDownloadDelegate, UNUserNotificationCenterDelegate {
     private var window: NSWindow!
     private var webView: WKWebView!
     private var discoverWindow: NSWindow?
@@ -11,6 +19,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNa
     private var downloadWebView: WKWebView?
     private var downloadTarget: (key: String, name: String, accountId: String)?
     private var downloadDestPath: String?
+    private var activeDownload: WKDownload?
+    private var downloadProgressTimer: Timer?
+    private var downloadStartTime: Date?
+    private var downloadStatusLabel: NSTextField?
     private var serverProcess: Process?
     private let port = 3456
     private var lastClipboardSeen: String = ""
@@ -98,6 +110,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNa
         window.title = "Figregator"
         window.titleVisibility = .hidden
         window.titlebarAppearsTransparent = true
+        window.isMovableByWindowBackground = true
+        window.isReleasedWhenClosed = false
         window.minSize = NSSize(width: 820, height: 560)
         window.backgroundColor = NSColor(calibratedRed: 0.051, green: 0.051, blue: 0.059, alpha: 1.0)
         window.delegate = self
@@ -112,8 +126,30 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNa
         webView.uiDelegate = self
         webView.setValue(false, forKey: "drawsBackground")
 
+        let dragStrip = DragStripView(frame: NSRect(x: 90, y: window.contentView!.bounds.height - 38, width: window.contentView!.bounds.width - 90, height: 38))
+        dragStrip.autoresizingMask = [.width, .minYMargin]
+
         window.contentView?.addSubview(webView)
+        window.contentView?.addSubview(dragStrip)
+        positionTrafficLights()
         window.makeKeyAndOrderFront(nil)
+    }
+
+    func windowDidResize(_ notification: Notification) {
+        if notification.object as? NSWindow === window {
+            positionTrafficLights()
+        }
+    }
+
+    private func positionTrafficLights() {
+        let buttons: [NSWindow.ButtonType] = [.closeButton, .miniaturizeButton, .zoomButton]
+        let startX: CGFloat = 20
+        let gap: CGFloat = 20
+        for (idx, type) in buttons.enumerated() {
+            guard let btn = window.standardWindowButton(type), let superview = btn.superview else { continue }
+            let y = superview.bounds.height - btn.frame.height - 18
+            btn.setFrameOrigin(NSPoint(x: startX + CGFloat(idx) * gap, y: y))
+        }
     }
 
     func windowDidBecomeKey(_ notification: Notification) {
@@ -239,11 +275,26 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNa
             return
         }
         if url.scheme == "figma" {
-            NSWorkspace.shared.open(url)
+            // Don't bounce out of the Download .fig browser window into Figma.app
+            if webView !== downloadWebView {
+                NSWorkspace.shared.open(url)
+            }
             decisionHandler(.cancel)
             return
         }
         decisionHandler(.allow)
+    }
+
+    func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) {
+        if webView === downloadWebView {
+            NSLog("Figregator downloadWebView didFail: %@", error.localizedDescription)
+        }
+    }
+
+    func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) {
+        if webView === downloadWebView {
+            NSLog("Figregator downloadWebView didFailProvisional: %@", error.localizedDescription)
+        }
     }
 
     func webView(
@@ -260,10 +311,64 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNa
 
     func webView(_ webView: WKWebView, navigationAction: WKNavigationAction, didBecome download: WKDownload) {
         download.delegate = self
+        startTrackingDownload(download)
     }
 
     func webView(_ webView: WKWebView, navigationResponse: WKNavigationResponse, didBecome download: WKDownload) {
         download.delegate = self
+        startTrackingDownload(download)
+    }
+
+    private func startTrackingDownload(_ download: WKDownload) {
+        activeDownload = download
+        downloadStartTime = Date()
+        downloadProgressTimer?.invalidate()
+        DispatchQueue.main.async {
+            self.downloadProgressTimer = Timer.scheduledTimer(withTimeInterval: 0.25, repeats: true) { [weak self] _ in
+                self?.emitDownloadProgress()
+            }
+        }
+        emitDownloadProgress()
+    }
+
+    private func emitDownloadProgress() {
+        guard let dl = activeDownload, let target = downloadTarget else { return }
+        let p = dl.progress
+        let completed = p.completedUnitCount
+        let total = p.totalUnitCount
+        let elapsed = Date().timeIntervalSince(downloadStartTime ?? Date())
+        let payload: [String: Any] = [
+            "active": true,
+            "key": target.key,
+            "name": target.name,
+            "completedBytes": completed,
+            "totalBytes": total > 0 ? total : 0,
+            "fraction": total > 0 ? p.fractionCompleted : 0,
+            "elapsedSeconds": elapsed
+        ]
+        if let data = try? JSONSerialization.data(withJSONObject: payload),
+           let jsonStr = String(data: data, encoding: .utf8) {
+            DispatchQueue.main.async {
+                let mb = String(format: "%.1f MB", Double(completed) / 1_048_576.0)
+                if total > 0 {
+                    let totalMb = String(format: "%.1f MB", Double(total) / 1_048_576.0)
+                    let pct = Int(p.fractionCompleted * 100)
+                    self.downloadStatusLabel?.stringValue = "Downloading .fig: \(mb) / \(totalMb) (\(pct)%)"
+                } else {
+                    self.downloadStatusLabel?.stringValue = "Downloading .fig: \(mb)..."
+                }
+                self.webView.evaluateJavaScript("window.onFigregatorDownloadProgress && window.onFigregatorDownloadProgress(\(jsonStr))", completionHandler: nil)
+            }
+        }
+    }
+
+    private func stopTrackingDownload() {
+        downloadProgressTimer?.invalidate()
+        downloadProgressTimer = nil
+        activeDownload = nil
+        DispatchQueue.main.async {
+            self.webView.evaluateJavaScript("window.onFigregatorDownloadProgress && window.onFigregatorDownloadProgress({active:false})", completionHandler: nil)
+        }
     }
 
     func download(
@@ -291,6 +396,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNa
     }
 
     func downloadDidFinish(_ download: WKDownload) {
+        stopTrackingDownload()
         guard let target = downloadTarget, let destPath = downloadDestPath else { return }
         let attrs = try? FileManager.default.attributesOfItem(atPath: destPath)
         let sizeBytes = (attrs?[.size] as? NSNumber)?.intValue ?? 0
@@ -318,6 +424,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNa
     }
 
     func download(_ download: WKDownload, didFailWithError error: Error, resumeData: Data?) {
+        stopTrackingDownload()
         DispatchQueue.main.async {
             let alert = NSAlert()
             alert.messageText = "Download Failed"
@@ -367,19 +474,92 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNa
                   let key = body["key"] as? String,
                   let name = body["name"] as? String {
             let accountId = body["accountId"] as? String ?? ""
+            let accountHandle = body["accountHandle"] as? String ?? ""
+            let accountEmail = body["accountEmail"] as? String ?? ""
             DispatchQueue.main.async {
-                self.openDownloadFigWindow(key: key, name: name, accountId: accountId)
+                self.openDownloadFigWindow(
+                    key: key,
+                    name: name,
+                    accountId: accountId,
+                    accountHandle: accountHandle,
+                    accountEmail: accountEmail
+                )
+            }
+        } else if action == "pickLocalFolders" {
+            DispatchQueue.main.async {
+                let panel = NSOpenPanel()
+                panel.canChooseFiles = false
+                panel.canChooseDirectories = true
+                panel.allowsMultipleSelection = true
+                panel.prompt = "Add Folders"
+                if panel.runModal() == .OK {
+                    let paths = panel.urls.map { $0.path }
+                    if let data = try? JSONSerialization.data(withJSONObject: ["paths": paths]),
+                       let jsonStr = String(data: data, encoding: .utf8) {
+                        self.webView.evaluateJavaScript("window.onFigregatorFoldersPicked && window.onFigregatorFoldersPicked(\(jsonStr))", completionHandler: nil)
+                    }
+                }
             }
         } else if action == "checkClipboard" {
             DispatchQueue.main.async {
                 self.checkClipboardAndNotify()
             }
+        } else if action == "getNotificationPermission" {
+            self.pushNotificationPermissionToWeb()
+        } else if action == "requestNotificationPermission" {
+            UNUserNotificationCenter.current().delegate = self
+            UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound, .badge]) { _, _ in
+                self.pushNotificationPermissionToWeb()
+            }
+        } else if action == "sendMacNotification",
+                  let title = body["title"] as? String,
+                  let msg = body["body"] as? String {
+            self.sendMacNotification(title: title, body: msg, id: body["id"] as? String)
         }
     }
 
-    private func openDownloadFigWindow(key: String, name: String, accountId: String) {
+    private func pushNotificationPermissionToWeb() {
+        UNUserNotificationCenter.current().getNotificationSettings { settings in
+            let status: String
+            switch settings.authorizationStatus {
+            case .authorized, .provisional, .ephemeral:
+                status = "granted"
+            case .denied:
+                status = "denied"
+            default:
+                status = "not_determined"
+            }
+            DispatchQueue.main.async {
+                self.webView?.evaluateJavaScript(
+                    "window.onFigregatorNotifPermission && window.onFigregatorNotifPermission({ status: '\(status)' })",
+                    completionHandler: nil
+                )
+            }
+        }
+    }
+
+    private func sendMacNotification(title: String, body: String, id: String?) {
+        UNUserNotificationCenter.current().delegate = self
+        let content = UNMutableNotificationContent()
+        content.title = title
+        content.body = body
+        content.sound = .default
+        let req = UNNotificationRequest(
+            identifier: id ?? UUID().uuidString,
+            content: content,
+            trigger: nil
+        )
+        UNUserNotificationCenter.current().add(req, withCompletionHandler: nil)
+    }
+
+    func userNotificationCenter(_ center: UNUserNotificationCenter, willPresent notification: UNNotification, withCompletionHandler completionHandler: @escaping (UNNotificationPresentationOptions) -> Void) {
+        completionHandler([.banner, .sound])
+    }
+
+    private func openDownloadFigWindow(key: String, name: String, accountId: String, accountHandle: String, accountEmail: String) {
         downloadTarget = (key: key, name: name, accountId: accountId)
         downloadDestPath = nil
+        downloadWebView?.stopLoading()
         downloadWindow?.close()
 
         let win = NSWindow(
@@ -388,6 +568,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNa
             backing: .buffered,
             defer: false
         )
+        win.isReleasedWhenClosed = false
+        win.isMovableByWindowBackground = true
         win.title = "Save Local .fig — \(name)"
         win.backgroundColor = NSColor(calibratedRed: 0.08, green: 0.08, blue: 0.1, alpha: 1.0)
         win.center()
@@ -395,23 +577,40 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNa
         let root = NSView(frame: win.contentView!.bounds)
         root.autoresizingMask = [.width, .height]
 
-        let barHeight: CGFloat = 46
-        let bar = NSView(frame: NSRect(x: 0, y: root.bounds.height - barHeight, width: root.bounds.width, height: barHeight))
+        let barHeight: CGFloat = 56
+        let bar = DragStripView(frame: NSRect(x: 0, y: root.bounds.height - barHeight, width: root.bounds.width, height: barHeight))
         bar.autoresizingMask = [.width, .minYMargin]
         bar.wantsLayer = true
         bar.layer?.backgroundColor = NSColor(calibratedRed: 0.11, green: 0.11, blue: 0.14, alpha: 1.0).cgColor
 
-        let label = NSTextField(labelWithString: "Log in if asked, then click Figma Menu (top-left) → File → Save local copy... Figregator will save the .fig automatically.")
-        label.frame = NSRect(x: 16, y: 13, width: root.bounds.width - 32, height: 20)
+        let accountStr = accountEmail.isEmpty ? accountHandle : "\(accountHandle) (\(accountEmail))"
+        let acctLabel = NSTextField(labelWithString: "Account: \(accountStr.isEmpty ? "Connected Figma Account" : accountStr)")
+        acctLabel.frame = NSRect(x: 16, y: 29, width: root.bounds.width - 130, height: 18)
+        acctLabel.textColor = .white
+        acctLabel.font = NSFont.systemFont(ofSize: 12.5, weight: .semibold)
+        acctLabel.autoresizingMask = [.width]
+        bar.addSubview(acctLabel)
+
+        let label = NSTextField(labelWithString: "Log in with this account if asked, then click Figma Menu (top-left) → File → Save local copy...")
+        label.frame = NSRect(x: 16, y: 9, width: root.bounds.width - 130, height: 17)
         label.textColor = .lightGray
-        label.font = NSFont.systemFont(ofSize: 12.5, weight: .medium)
+        label.font = NSFont.systemFont(ofSize: 11.5)
         label.autoresizingMask = [.width]
         bar.addSubview(label)
+        downloadStatusLabel = label
+
+        let reloadBtn = NSButton(title: "Reload", target: self, action: #selector(reloadDownloadWebView))
+        reloadBtn.bezelStyle = .rounded
+        reloadBtn.frame = NSRect(x: root.bounds.width - 96, y: 8, width: 80, height: 30)
+        reloadBtn.autoresizingMask = [.minXMargin]
+        bar.addSubview(reloadBtn)
 
         let wvConfig = WKWebViewConfiguration()
         wvConfig.websiteDataStore = .default()
+        wvConfig.preferences.setValue(true, forKey: "developerExtrasEnabled")
         let wv = WKWebView(frame: NSRect(x: 0, y: 0, width: root.bounds.width, height: root.bounds.height - barHeight), configuration: wvConfig)
         wv.autoresizingMask = [.width, .height]
+        wv.customUserAgent = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Safari/605.1.15"
         wv.navigationDelegate = self
         wv.uiDelegate = self
         wv.load(URLRequest(url: URL(string: "https://www.figma.com/design/\(key)")!))
@@ -425,6 +624,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNa
         downloadWebView = wv
     }
 
+    @objc private func reloadDownloadWebView() {
+        downloadWebView?.reload()
+    }
+
     private func openDiscoverWindow(accountId: String) {
         discoverAccountId = accountId
         discoverWindow?.close()
@@ -435,6 +638,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNa
             backing: .buffered,
             defer: false
         )
+        win.isReleasedWhenClosed = false
+        win.isMovableByWindowBackground = true
         win.title = "Discover Figma Teams, Projects & Files"
         win.backgroundColor = NSColor(calibratedRed: 0.08, green: 0.08, blue: 0.1, alpha: 1.0)
         win.center()

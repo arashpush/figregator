@@ -19,10 +19,11 @@ import {
   parseMultipleFigmaInputs,
   syncAccountFiles,
 } from './figma.js';
-import { callAI, extractJSON } from './ai.js';
+import { callAI, extractJSON, fetchProviderModels } from './ai.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const PUBLIC_DIR = path.join(__dirname, '..', 'public');
+const LANDING_DIR = path.join(__dirname, '..', 'landing');
 const PKG_PATH = path.join(__dirname, '..', 'package.json');
 const PORT = Number(process.env.PORT) || 3456;
 const GITHUB_REPO = 'arashpush/figregator';
@@ -50,6 +51,7 @@ function compareSemver(a, b) {
 const app = express();
 app.use(express.json());
 app.use(express.static(PUBLIC_DIR));
+app.use('/landing', express.static(LANDING_DIR));
 
 // In-memory OAuth state tokens
 const pendingOAuthStates = new Map();
@@ -118,16 +120,52 @@ function scanLocalFigFiles(folders) {
 app.get('/api/state', (_req, res) => {
   const store = loadStore();
   const oauth = getOAuthCredentials(store);
+  const linkedPaths = new Set(
+    store.files.map((f) => f.localCopy?.path).filter(Boolean)
+  );
+  const fileNotes = store.fileNotes || {};
+  const pinnedSet = new Set(store.pinnedItemKeys || []);
   const localMeta = store.localMeta || {};
-  const localFiles = scanLocalFigFiles(store.localFolders).map((lf) => ({
-    ...lf,
-    lastOpenedAt: localMeta[lf.localPath]?.lastOpenedAt || null,
-  }));
+  const localFiles = scanLocalFigFiles(store.localFolders)
+    .filter((lf) => !linkedPaths.has(lf.localPath))
+    .map((lf) => ({
+      ...lf,
+      lastOpenedAt: localMeta[lf.localPath]?.lastOpenedAt || null,
+      note: fileNotes[lf.localPath] || '',
+      isPinned: pinnedSet.has(lf.localPath),
+    }));
+  const accById = new Map(store.accounts.map((a) => [a.id, a]));
   const cloudFiles = store.files.map((f) => {
-    if (f.localCopy?.path) {
-      return { ...f, localCopyExists: fs.existsSync(f.localCopy.path) };
+    const ownerAcc = accById.get(f.accountId);
+    const enriched = ownerAcc
+      ? {
+          ...f,
+          accountHandle: ownerAcc.handle || f.accountHandle || '',
+          accountEmail: ownerAcc.email || f.accountEmail || '',
+          accountImg: ownerAcc.imgUrl || f.accountImg || '',
+          note: fileNotes[f.key] || '',
+          isPinned: pinnedSet.has(f.key),
+        }
+      : { ...f, note: fileNotes[f.key] || '', isPinned: pinnedSet.has(f.key) };
+    if (enriched.localCopy?.path) {
+      return { ...enriched, localCopyExists: fs.existsSync(enriched.localCopy.path) };
     }
-    return f;
+    return enriched;
+  });
+  const externalFiles = (store.externalFiles || []).map((ef) => {
+    const fallbackSlug = /^External File \(/.test(ef.name || '') ? extractTitleFromFigmaUrl(ef.url) : '';
+    return {
+      ...ef,
+      name: fallbackSlug || ef.name,
+      isExternal: true,
+      accountId: 'external',
+      accountHandle: ef.ownerName || 'External Owner',
+      accountEmail: ef.ownerEmail || '',
+      accountImg: ef.ownerImg || '',
+      note: fileNotes[ef.key] || '',
+      isPinned: pinnedSet.has(ef.key),
+      localCopyExists: ef.localCopy?.path ? fs.existsSync(ef.localCopy.path) : false,
+    };
   });
   res.json({
     version: getCurrentVersion(),
@@ -136,33 +174,69 @@ app.get('/api/state', (_req, res) => {
     oauthClientId: oauth.clientId,
     aiConfig: {
       provider: store.aiConfig?.provider || 'apple',
-      hasApiKey: Boolean(store.aiConfig?.apiKey),
+      hasApiKey: Boolean(store.aiConfig?.apiKey || store.aiConfig?.apiKeys?.length),
+      keyCount: (store.aiConfig?.apiKeys || []).length || (store.aiConfig?.apiKey ? 1 : 0),
       model: store.aiConfig?.model || '',
       customBaseUrl: store.aiConfig?.customBaseUrl || '',
     },
     localFolders: store.localFolders || [],
     folders: store.folders || [],
     commentsCache: store.commentsCache || [],
+    notifications: store.notifications || [],
     accounts: store.accounts.map(sanitizeAccount),
-    files: [...cloudFiles, ...localFiles],
+    files: [...cloudFiles, ...localFiles, ...externalFiles],
   });
 });
 
-// Save AI provider & API key settings
+// Save AI provider & multi-API-key settings
 app.post('/api/settings/ai', (req, res) => {
-  const { provider, apiKey, model, customBaseUrl } = req.body || {};
+  const { provider, apiKey, apiKeys, model, customBaseUrl } = req.body || {};
   const store = loadStore();
+  let nextKeys = Array.isArray(store.aiConfig?.apiKeys) ? [...store.aiConfig.apiKeys] : [];
+  if (Array.isArray(apiKeys)) {
+    nextKeys = apiKeys.map((k) => String(k || '').trim()).filter(Boolean);
+  } else if (apiKey !== undefined && String(apiKey).trim()) {
+    const parsed = String(apiKey)
+      .split(/[\n,]+/)
+      .map((k) => k.trim())
+      .filter(Boolean);
+    if (parsed.length > 0) nextKeys = parsed;
+  }
+
   store.aiConfig = {
     provider: String(provider || 'apple').trim(),
-    apiKey: apiKey !== undefined && apiKey !== '' ? String(apiKey).trim() : (store.aiConfig?.apiKey || ''),
+    apiKey: nextKeys[0] || '',
+    apiKeys: nextKeys,
     model: String(model || '').trim(),
     customBaseUrl: String(customBaseUrl || '').trim(),
   };
-  if (apiKey === '') {
-    // Allow clearing key only if explicitly switched or cleared via clearApiKey
-  }
   saveStore(store);
-  res.json({ ok: true });
+  res.json({ ok: true, keyCount: nextKeys.length });
+});
+
+app.post('/api/settings/ai/models', async (req, res) => {
+  const store = loadStore();
+  const { provider, apiKey, customBaseUrl } = req.body || {};
+  const tempKeys =
+    apiKey && String(apiKey).trim()
+      ? String(apiKey)
+          .split(/[\n,]+/)
+          .map((k) => k.trim())
+          .filter(Boolean)
+      : store.aiConfig?.apiKeys || [];
+
+  const cfg = {
+    provider: provider || store.aiConfig?.provider || 'apple',
+    apiKeys: tempKeys,
+    apiKey: tempKeys[0] || store.aiConfig?.apiKey || '',
+    customBaseUrl: customBaseUrl !== undefined ? customBaseUrl : store.aiConfig?.customBaseUrl || '',
+  };
+  try {
+    const models = await fetchProviderModels(cfg);
+    res.json({ ok: true, models });
+  } catch (err) {
+    res.status(400).json({ error: err.message });
+  }
 });
 
 app.post('/api/settings/ai/test', async (_req, res) => {
@@ -318,32 +392,42 @@ app.post('/api/files/mark-seen', (_req, res) => {
   res.json({ ok: true });
 });
 
-// Refresh Comments Inbox across all cloud files (Tier 2 endpoint)
-app.post('/api/comments/refresh', async (_req, res) => {
-  const store = loadStore();
+async function refreshCommentsCache(store) {
+  const targets = [];
+  for (const f of store.files || []) {
+    const acc = store.accounts.find((a) => a.id === f.accountId);
+    if (acc) targets.push({ key: f.key, name: f.name, acc });
+  }
+  for (const ef of store.externalFiles || []) {
+    const accId = ef.accessibleByAccountIds?.[0];
+    const acc = store.accounts.find((a) => a.id === accId);
+    if (acc) targets.push({ key: ef.key, name: ef.name, acc });
+  }
+
+  const prevById = new Map((store.commentsCache || []).map((c) => [c.id, c]));
   const inbox = [];
   const CONCURRENCY = 4;
 
-  for (let i = 0; i < store.files.length; i += CONCURRENCY) {
-    const batch = store.files.slice(i, i + CONCURRENCY);
+  for (let i = 0; i < targets.length; i += CONCURRENCY) {
+    const batch = targets.slice(i, i + CONCURRENCY);
     await Promise.all(
-      batch.map(async (f) => {
-        const acc = store.accounts.find((a) => a.id === f.accountId);
-        if (!acc) return;
+      batch.map(async ({ key, name, acc }) => {
         try {
-          const data = await figmaFetch(`/files/${f.key}/comments`, acc, store, 0, 15_000);
+          const data = await figmaFetch(`/files/${key}/comments`, acc, store, 0, 15_000);
           const comments = Array.isArray(data.comments) ? data.comments : [];
           for (const c of comments) {
             if (c.resolved_at) continue;
+            const prev = prevById.get(c.id);
             inbox.push({
               id: c.id,
-              fileKey: f.key,
-              fileName: f.name,
+              fileKey: key,
+              fileName: name,
               accountId: acc.id,
               accountHandle: acc.handle,
               message: c.message || '',
               createdAt: c.created_at || '',
               nodeId: c.client_meta?.node_id || '',
+              triage: prev?.triage || undefined,
               user: {
                 id: c.user?.id || '',
                 handle: c.user?.handle || 'User',
@@ -359,9 +443,73 @@ app.post('/api/comments/refresh', async (_req, res) => {
   }
 
   inbox.sort((a, b) => new Date(b.createdAt || 0) - new Date(a.createdAt || 0));
+
+  const nowMs = Date.now();
+  const isInitialSync = prevById.size === 0;
+  store.notifications = Array.isArray(store.notifications) ? store.notifications : [];
+  const newlyAdded = inbox
+    .filter((c) => {
+      if (prevById.has(c.id)) return false;
+      if (!isInitialSync) return true;
+      // On first-ever comment sync, notify for recent comments (last 24h)
+      const createdMs = new Date(c.createdAt || 0).getTime();
+      return Number.isFinite(createdMs) && nowMs - createdMs <= 24 * 60 * 60 * 1000;
+    })
+    .slice(0, 5);
+
+  for (const c of newlyAdded) {
+    const isEditReq = /\b(edit|change|update|fix|access|request|permission|urgent|asap)\b/i.test(c.message || '');
+    const notifId = `notif_c_${c.id}`;
+    if (!store.notifications.some((n) => n.id === notifId)) {
+      const ownerAcc = store.accounts.find((a) => a.id === c.accountId);
+      store.notifications.unshift({
+        id: notifId,
+        type: isEditReq ? 'edit_request' : 'comment',
+        title: isEditReq ? 'Edit Request' : 'New Comment',
+        message: String(c.message || '').slice(0, 96),
+        actorName: c.user?.handle || 'Someone',
+        actorImg: c.user?.imgUrl || '',
+        fileName: c.fileName || '',
+        accountHandle: ownerAcc?.handle || c.accountHandle || '',
+        accountEmail: ownerAcc?.email || '',
+        fileKey: c.fileKey,
+        accountId: c.accountId,
+        nodeId: c.nodeId || '',
+        createdAt: c.createdAt || new Date().toISOString(),
+        read: false,
+      });
+    }
+  }
+  store.notifications = store.notifications.slice(0, 50);
+
   store.commentsCache = inbox;
   saveStore(store);
-  res.json({ ok: true, comments: inbox });
+  return inbox;
+}
+
+// Refresh Comments Inbox across all cloud files (Tier 2 endpoint)
+app.post('/api/comments/refresh', async (_req, res) => {
+  const store = loadStore();
+  const inbox = await refreshCommentsCache(store);
+  res.json({ ok: true, comments: inbox, notifications: store.notifications || [] });
+});
+
+// Notification endpoints
+app.post('/api/notifications/read', (req, res) => {
+  const { id } = req.body || {};
+  const store = loadStore();
+  store.notifications = (store.notifications || []).map((n) =>
+    !id || n.id === id ? { ...n, read: true } : n
+  );
+  saveStore(store);
+  res.json({ ok: true, notifications: store.notifications });
+});
+
+app.post('/api/notifications/clear', (_req, res) => {
+  const store = loadStore();
+  store.notifications = [];
+  saveStore(store);
+  res.json({ ok: true, notifications: [] });
 });
 
 // Export Folder Handoff Summary (Markdown)
@@ -499,27 +647,45 @@ app.post('/api/folders/:folderId/files', (req, res) => {
   res.json({ ok: true, folder });
 });
 
-// Add a local folder to watch for .fig files
+// Add one or multiple local folders to watch for .fig files
 app.post('/api/local-folders', (req, res) => {
-  const { folderPath, createIfMissing } = req.body || {};
-  const resolved = expandHome(folderPath);
-  if (!resolved) {
-    return res.status(400).json({ error: 'Folder path is required.' });
+  const { folderPath, folderPaths, createIfMissing } = req.body || {};
+  const rawList = Array.isArray(folderPaths)
+    ? folderPaths
+    : String(folderPath || '')
+        .split(/\n+/)
+        .map((s) => s.trim())
+        .filter(Boolean);
+
+  if (rawList.length === 0) {
+    return res.status(400).json({ error: 'At least one folder path is required.' });
   }
-  if (!fs.existsSync(resolved)) {
-    if (createIfMissing) {
-      fs.mkdirSync(resolved, { recursive: true });
-    } else {
-      return res.status(400).json({ error: `Folder not found: ${resolved}` });
-    }
-  }
+
   const store = loadStore();
   store.localFolders = store.localFolders || [];
-  if (!store.localFolders.includes(resolved)) {
-    store.localFolders.push(resolved);
-    saveStore(store);
+  const missing = [];
+
+  for (const raw of rawList) {
+    const resolved = expandHome(raw);
+    if (!resolved) continue;
+    if (!fs.existsSync(resolved)) {
+      if (createIfMissing) {
+        fs.mkdirSync(resolved, { recursive: true });
+      } else {
+        missing.push(resolved);
+        continue;
+      }
+    }
+    if (!store.localFolders.includes(resolved)) {
+      store.localFolders.push(resolved);
+    }
   }
-  res.json({ ok: true, localFolders: store.localFolders });
+
+  saveStore(store);
+  if (missing.length > 0 && store.localFolders.length === 0) {
+    return res.status(400).json({ error: `Folder not found: ${missing[0]}` });
+  }
+  res.json({ ok: true, localFolders: store.localFolders, missing });
 });
 
 // Remove a local folder
@@ -646,6 +812,48 @@ app.post('/api/accounts/pat', async (req, res) => {
   }
 });
 
+async function scoreFileOwnership(fileKey, account, store) {
+  let score = 0;
+  let name = fileKey;
+  let thumbnailUrl = '';
+  let lastModified = '';
+
+  let metaFile = null;
+  try {
+    const meta = await figmaFetch(`/files/${fileKey}/meta`, account, store, 0, 12_000);
+    metaFile = meta?.file || null;
+  } catch {
+    // Fallback below
+  }
+
+  let depthData = null;
+  if (!metaFile || !metaFile.role) {
+    try {
+      depthData = await figmaFetch(`/files/${fileKey}?depth=1`, account, store, 0, 12_000);
+    } catch {
+      // Ignore if meta already succeeded
+    }
+  }
+
+  if (!metaFile && !depthData) return null;
+
+  name = metaFile?.name || depthData?.name || fileKey;
+  thumbnailUrl = metaFile?.thumbnail_url || depthData?.thumbnailUrl || '';
+  lastModified = metaFile?.last_touched_at || depthData?.lastModified || '';
+
+  const role = String(metaFile?.role || depthData?.role || '').toLowerCase();
+  if (role === 'owner') score += 80;
+  else if (role === 'editor') score += 40;
+  else if (role === 'viewer') score += 10;
+  else score += 20;
+
+  if (metaFile?.creator?.id && String(metaFile.creator.id) === String(account.id)) {
+    score += 100;
+  }
+
+  return { account, score, name, thumbnailUrl, lastModified };
+}
+
 // Auto-detect which account owns each pasted Team / Project / File URL
 app.post('/api/sources/auto', async (req, res) => {
   const { text } = req.body || {};
@@ -684,45 +892,114 @@ app.post('/api/sources/auto', async (req, res) => {
         id: itemId,
         status: 'already_exists',
         accountHandle: existingAcc.handle,
+        accountEmail: existingAcc.email || '',
       });
       continue;
     }
 
-    // Probe each connected account until one has access
+    // Probe all connected accounts and pick the true owner (creator/owner > editor > viewer)
     let matchedAcc = null;
     let resolvedName = itemId;
 
-    for (const acc of store.accounts) {
-      try {
-        if (item.type === 'team') {
-          const data = await figmaFetch(`/teams/${itemId}/projects`, acc, store);
-          resolvedName = data.name || `Team ${itemId}`;
-          acc.teams = acc.teams || [];
-          acc.teams.push({ id: itemId, name: resolvedName });
-          matchedAcc = acc;
-          break;
-        } else if (item.type === 'project') {
-          const data = await figmaFetch(`/projects/${itemId}/files`, acc, store);
-          resolvedName = data.name || `Project ${itemId}`;
-          acc.pinnedProjects = acc.pinnedProjects || [];
-          acc.pinnedProjects.push({ id: itemId, name: resolvedName });
-          matchedAcc = acc;
-          break;
-        } else if (item.type === 'file') {
-          const data = await figmaFetch(`/files/${itemId}?depth=1`, acc, store);
-          resolvedName = data.name || itemId;
-          acc.pinnedFiles = acc.pinnedFiles || [];
-          acc.pinnedFiles.push({
-            key: itemId,
-            name: resolvedName,
-            thumbnailUrl: data.thumbnailUrl || '',
-            lastModified: data.lastModified || '',
-          });
-          matchedAcc = acc;
-          break;
+    if (item.type === 'file') {
+      const candidates = (
+        await Promise.all(store.accounts.map((acc) => scoreFileOwnership(itemId, acc, store)))
+      ).filter(Boolean);
+      candidates.sort((a, b) => b.score - a.score);
+      const best = candidates[0];
+      if (best) {
+        matchedAcc = best.account;
+        resolvedName = best.name;
+        matchedAcc.pinnedFiles = matchedAcc.pinnedFiles || [];
+        matchedAcc.pinnedFiles.push({
+          key: itemId,
+          name: resolvedName,
+          thumbnailUrl: best.thumbnailUrl,
+          lastModified: best.lastModified,
+        });
+      }
+    } else if (item.type === 'project') {
+      const candidates = (
+        await Promise.all(
+          store.accounts.map(async (acc) => {
+            try {
+              const data = await figmaFetch(`/projects/${itemId}/files`, acc, store);
+              return { account: acc, data };
+            } catch {
+              return null;
+            }
+          })
+        )
+      ).filter(Boolean);
+
+      if (candidates.length === 1) {
+        matchedAcc = candidates[0].account;
+        resolvedName = candidates[0].data.name || `Project ${itemId}`;
+      } else if (candidates.length > 1) {
+        const sampleFileKey = candidates.find((c) => c.data.files?.[0]?.key)?.data.files[0].key;
+        if (sampleFileKey) {
+          const scored = (
+            await Promise.all(candidates.map((c) => scoreFileOwnership(sampleFileKey, c.account, store)))
+          ).filter(Boolean);
+          scored.sort((a, b) => b.score - a.score);
+          const best = scored[0];
+          const bestCand = candidates.find((c) => c.account.id === best?.account.id) || candidates[0];
+          matchedAcc = bestCand.account;
+          resolvedName = bestCand.data.name || `Project ${itemId}`;
+        } else {
+          matchedAcc = candidates[0].account;
+          resolvedName = candidates[0].data.name || `Project ${itemId}`;
         }
-      } catch {
-        // This account doesn't have access; try next account
+      }
+
+      if (matchedAcc) {
+        matchedAcc.pinnedProjects = matchedAcc.pinnedProjects || [];
+        matchedAcc.pinnedProjects.push({ id: itemId, name: resolvedName });
+      }
+    } else if (item.type === 'team') {
+      const candidates = (
+        await Promise.all(
+          store.accounts.map(async (acc) => {
+            try {
+              const data = await figmaFetch(`/teams/${itemId}/projects`, acc, store);
+              return { account: acc, data };
+            } catch {
+              return null;
+            }
+          })
+        )
+      ).filter(Boolean);
+
+      if (candidates.length === 1) {
+        matchedAcc = candidates[0].account;
+        resolvedName = candidates[0].data.name || `Team ${itemId}`;
+      } else if (candidates.length > 1) {
+        let bestCand = candidates[0];
+        const firstProjId = candidates.find((c) => c.data.projects?.[0]?.id)?.data.projects[0].id;
+        if (firstProjId) {
+          try {
+            const projData = await figmaFetch(`/projects/${firstProjId}/files`, bestCand.account, store);
+            const sampleKey = projData?.files?.[0]?.key;
+            if (sampleKey) {
+              const scored = (
+                await Promise.all(candidates.map((c) => scoreFileOwnership(sampleKey, c.account, store)))
+              ).filter(Boolean);
+              scored.sort((a, b) => b.score - a.score);
+              if (scored[0]) {
+                bestCand = candidates.find((c) => c.account.id === scored[0].account.id) || bestCand;
+              }
+            }
+          } catch {
+            // Keep first candidate on fallback
+          }
+        }
+        matchedAcc = bestCand.account;
+        resolvedName = bestCand.data.name || `Team ${itemId}`;
+      }
+
+      if (matchedAcc) {
+        matchedAcc.teams = matchedAcc.teams || [];
+        matchedAcc.teams.push({ id: itemId, name: resolvedName });
       }
     }
 
@@ -734,6 +1011,7 @@ app.post('/api/sources/auto', async (req, res) => {
         name: resolvedName,
         status: 'added',
         accountHandle: matchedAcc.handle,
+        accountEmail: matchedAcc.email || '',
       });
     } else {
       results.push({
@@ -916,125 +1194,6 @@ app.post('/api/accounts/:accountId/sources', async (req, res) => {
   }
 });
 
-// Auto-detect which account owns each pasted Team / Project / File URL
-app.post('/api/sources/auto', async (req, res) => {
-  const { text } = req.body || {};
-  const items = parseMultipleFigmaInputs(text);
-  if (items.length === 0) {
-    return res.status(400).json({
-      error: 'No valid Figma Team, Project, or File URLs found.',
-    });
-  }
-
-  const store = loadStore();
-  if (store.accounts.length === 0) {
-    return res.status(400).json({
-      error: 'No Figma accounts connected yet. Add at least one account first.',
-    });
-  }
-
-  const touchedAccountIds = new Set();
-  const results = [];
-
-  for (const item of items) {
-    const itemId = item.id || item.key;
-
-    // Check if already tracked by an account
-    const existingAcc = store.accounts.find((acc) => {
-      if (item.type === 'team') return (acc.teams || []).some((t) => t.id === itemId);
-      if (item.type === 'project') return (acc.pinnedProjects || []).some((p) => p.id === itemId);
-      if (item.type === 'file') return (acc.pinnedFiles || []).some((f) => f.key === itemId);
-      return false;
-    });
-
-    if (existingAcc) {
-      touchedAccountIds.add(existingAcc.id);
-      results.push({
-        type: item.type,
-        id: itemId,
-        status: 'already_exists',
-        accountHandle: existingAcc.handle,
-      });
-      continue;
-    }
-
-    // Probe each connected account until one has access
-    let matchedAcc = null;
-    let resolvedName = itemId;
-
-    for (const acc of store.accounts) {
-      try {
-        if (item.type === 'team') {
-          const data = await figmaFetch(`/teams/${itemId}/projects`, acc, store);
-          resolvedName = data.name || `Team ${itemId}`;
-          acc.teams = acc.teams || [];
-          acc.teams.push({ id: itemId, name: resolvedName });
-          matchedAcc = acc;
-          break;
-        } else if (item.type === 'project') {
-          const data = await figmaFetch(`/projects/${itemId}/files`, acc, store);
-          resolvedName = data.name || `Project ${itemId}`;
-          acc.pinnedProjects = acc.pinnedProjects || [];
-          acc.pinnedProjects.push({ id: itemId, name: resolvedName });
-          matchedAcc = acc;
-          break;
-        } else if (item.type === 'file') {
-          const data = await figmaFetch(`/files/${itemId}?depth=1`, acc, store);
-          resolvedName = data.name || itemId;
-          acc.pinnedFiles = acc.pinnedFiles || [];
-          acc.pinnedFiles.push({
-            key: itemId,
-            name: resolvedName,
-            thumbnailUrl: data.thumbnailUrl || '',
-            lastModified: data.lastModified || '',
-          });
-          matchedAcc = acc;
-          break;
-        }
-      } catch {
-        // This account doesn't have access; try next account
-      }
-    }
-
-    if (matchedAcc) {
-      touchedAccountIds.add(matchedAcc.id);
-      results.push({
-        type: item.type,
-        id: itemId,
-        name: resolvedName,
-        status: 'added',
-        accountHandle: matchedAcc.handle,
-      });
-    } else {
-      results.push({
-        type: item.type,
-        id: itemId,
-        status: 'not_found',
-      });
-    }
-  }
-
-  saveStore(store);
-
-  for (const accId of touchedAccountIds) {
-    const acc = store.accounts.find((a) => a.id === accId);
-    if (acc) {
-      try {
-        await syncAccountFiles(acc, store);
-      } catch (err) {
-        acc.syncError = err.message;
-        saveStore(store);
-      }
-    }
-  }
-
-  res.json({
-    ok: true,
-    results,
-    totalFiles: store.files.length,
-  });
-});
-
 // Bulk import Teams / Projects / Files from pasted text or auto-discover scan
 app.post('/api/accounts/:accountId/sources/bulk', async (req, res) => {
   const { accountId } = req.params;
@@ -1087,125 +1246,6 @@ app.post('/api/accounts/:accountId/sources/bulk', async (req, res) => {
   }
 });
 
-// Auto-detect which account owns each pasted Team / Project / File URL
-app.post('/api/sources/auto', async (req, res) => {
-  const { text } = req.body || {};
-  const items = parseMultipleFigmaInputs(text);
-  if (items.length === 0) {
-    return res.status(400).json({
-      error: 'No valid Figma Team, Project, or File URLs found.',
-    });
-  }
-
-  const store = loadStore();
-  if (store.accounts.length === 0) {
-    return res.status(400).json({
-      error: 'No Figma accounts connected yet. Add at least one account first.',
-    });
-  }
-
-  const touchedAccountIds = new Set();
-  const results = [];
-
-  for (const item of items) {
-    const itemId = item.id || item.key;
-
-    // Check if already tracked by an account
-    const existingAcc = store.accounts.find((acc) => {
-      if (item.type === 'team') return (acc.teams || []).some((t) => t.id === itemId);
-      if (item.type === 'project') return (acc.pinnedProjects || []).some((p) => p.id === itemId);
-      if (item.type === 'file') return (acc.pinnedFiles || []).some((f) => f.key === itemId);
-      return false;
-    });
-
-    if (existingAcc) {
-      touchedAccountIds.add(existingAcc.id);
-      results.push({
-        type: item.type,
-        id: itemId,
-        status: 'already_exists',
-        accountHandle: existingAcc.handle,
-      });
-      continue;
-    }
-
-    // Probe each connected account until one has access
-    let matchedAcc = null;
-    let resolvedName = itemId;
-
-    for (const acc of store.accounts) {
-      try {
-        if (item.type === 'team') {
-          const data = await figmaFetch(`/teams/${itemId}/projects`, acc, store);
-          resolvedName = data.name || `Team ${itemId}`;
-          acc.teams = acc.teams || [];
-          acc.teams.push({ id: itemId, name: resolvedName });
-          matchedAcc = acc;
-          break;
-        } else if (item.type === 'project') {
-          const data = await figmaFetch(`/projects/${itemId}/files`, acc, store);
-          resolvedName = data.name || `Project ${itemId}`;
-          acc.pinnedProjects = acc.pinnedProjects || [];
-          acc.pinnedProjects.push({ id: itemId, name: resolvedName });
-          matchedAcc = acc;
-          break;
-        } else if (item.type === 'file') {
-          const data = await figmaFetch(`/files/${itemId}?depth=1`, acc, store);
-          resolvedName = data.name || itemId;
-          acc.pinnedFiles = acc.pinnedFiles || [];
-          acc.pinnedFiles.push({
-            key: itemId,
-            name: resolvedName,
-            thumbnailUrl: data.thumbnailUrl || '',
-            lastModified: data.lastModified || '',
-          });
-          matchedAcc = acc;
-          break;
-        }
-      } catch {
-        // This account doesn't have access; try next account
-      }
-    }
-
-    if (matchedAcc) {
-      touchedAccountIds.add(matchedAcc.id);
-      results.push({
-        type: item.type,
-        id: itemId,
-        name: resolvedName,
-        status: 'added',
-        accountHandle: matchedAcc.handle,
-      });
-    } else {
-      results.push({
-        type: item.type,
-        id: itemId,
-        status: 'not_found',
-      });
-    }
-  }
-
-  saveStore(store);
-
-  for (const accId of touchedAccountIds) {
-    const acc = store.accounts.find((a) => a.id === accId);
-    if (acc) {
-      try {
-        await syncAccountFiles(acc, store);
-      } catch (err) {
-        acc.syncError = err.message;
-        saveStore(store);
-      }
-    }
-  }
-
-  res.json({
-    ok: true,
-    results,
-    totalFiles: store.files.length,
-  });
-});
-
 // Remove a Team / Project / File source from an account
 app.delete('/api/accounts/:accountId/sources', async (req, res) => {
   const { accountId } = req.params;
@@ -1253,7 +1293,24 @@ app.post('/api/sync', async (req, res) => {
     }
   }
 
-  res.json({ ok: true, results, files: store.files, accounts: store.accounts.map(sanitizeAccount) });
+  // Check if any connected account newly gained access to External Files
+  if ((store.externalFiles || []).length > 0 && store.accounts.length > 0) {
+    for (const ef of store.externalFiles) {
+      await syncExternalFileAccess(ef, store);
+    }
+    saveStore(store);
+  }
+
+  // Also refresh comments & notifications during Sync All
+  if (store.files.length > 0 || (store.externalFiles || []).length > 0) {
+    try {
+      await refreshCommentsCache(store);
+    } catch {
+      // Non-fatal if comments rate-limited
+    }
+  }
+
+  res.json({ ok: true, results, files: store.files, accounts: store.accounts.map(sanitizeAccount), notifications: store.notifications || [] });
 });
 
 // Remove an account
@@ -1289,13 +1346,6 @@ app.post('/api/files/:key/local-copy', (req, res) => {
     sizeBytes: sizeBytes || stat.size,
   };
 
-  // Also ensure the parent folder is in localFolders so it appears in Local .fig too
-  const parentDir = path.dirname(localPath);
-  store.localFolders = store.localFolders || [];
-  if (!store.localFolders.includes(parentDir)) {
-    store.localFolders.push(parentDir);
-  }
-
   saveStore(store);
   res.json({ ok: true, localCopy: fileEntry.localCopy });
 });
@@ -1308,8 +1358,9 @@ app.post('/api/files/:key/inspect', async (req, res) => {
   const fileEntry = store.files.find(
     (f) => f.key === key && (!accountId || f.accountId === accountId)
   );
+  const extEntry = (store.externalFiles || []).find((ef) => ef.key === key);
   const acc =
-    store.accounts.find((a) => a.id === (accountId || fileEntry?.accountId)) ||
+    store.accounts.find((a) => a.id === (accountId && accountId !== 'external' ? accountId : fileEntry?.accountId || extEntry?.accessibleByAccountIds?.[0])) ||
     store.accounts[0];
 
   if (!acc) return res.status(404).json({ error: 'Account not found.' });
@@ -1320,6 +1371,197 @@ app.post('/api/files/:key/inspect', async (req, res) => {
   } catch (err) {
     res.status(err.status || 500).json({ error: err.message });
   }
+});
+
+// Toggle Pin / Unpin a project/file to sidebar Pinned Projects
+app.post('/api/files/pin', (req, res) => {
+  const { fileId } = req.body || {};
+  const id = String(fileId || '').trim();
+  if (!id) return res.status(400).json({ error: 'fileId is required.' });
+
+  const store = loadStore();
+  const list = Array.isArray(store.pinnedItemKeys) ? store.pinnedItemKeys : [];
+  const exists = list.includes(id);
+  store.pinnedItemKeys = exists ? list.filter((k) => k !== id) : [id, ...list];
+  saveStore(store);
+  res.json({ ok: true, fileId: id, pinned: !exists });
+});
+
+// Save or clear a note for any file (cloud, external, or local)
+app.post('/api/files/note', (req, res) => {
+  const { fileId, note } = req.body || {};
+  const id = String(fileId || '').trim();
+  if (!id) return res.status(400).json({ error: 'fileId is required.' });
+
+  const store = loadStore();
+  store.fileNotes = store.fileNotes || {};
+  const cleanNote = String(note || '').trim();
+  if (cleanNote) {
+    store.fileNotes[id] = cleanNote;
+  } else {
+    delete store.fileNotes[id];
+  }
+  saveStore(store);
+  res.json({ ok: true, fileId: id, note: cleanNote });
+});
+
+function extractTitleFromFigmaUrl(rawUrl) {
+  const m = String(rawUrl || '').match(/figma\.com\/(?:file|design|board|slides|proto|deck)\/[a-zA-Z0-9]+\/([^?#/]+)/i);
+  if (!m) return '';
+  try {
+    const decoded = decodeURIComponent(m[1]).replace(/[-_+]+/g, ' ').trim();
+    if (!decoded || /^untitled$/i.test(decoded)) return '';
+    return decoded;
+  } catch {
+    return '';
+  }
+}
+
+async function syncExternalFileAccess(ef, store) {
+  ef.accessibleByAccountIds = Array.isArray(ef.accessibleByAccountIds) ? ef.accessibleByAccountIds : [];
+  const prevSet = new Set(ef.accessibleByAccountIds);
+  const nextIds = new Set(prevSet);
+
+  for (const acc of store.accounts) {
+    let mf = null;
+    let depth = null;
+    try {
+      const meta = await figmaFetch(`/files/${ef.key}/meta`, acc, store, 0, 10_000);
+      mf = meta?.file || null;
+    } catch {
+      // Fallback to ?depth=1
+    }
+    if (!mf) {
+      try {
+        depth = await figmaFetch(`/files/${ef.key}?depth=1`, acc, store, 0, 10_000);
+      } catch {
+        // No access for this account
+      }
+    }
+
+    if (!mf && !depth) continue;
+
+    nextIds.add(acc.id);
+    const apiName = mf?.name || depth?.name || '';
+    if (apiName) ef.name = apiName;
+    if (mf?.thumbnail_url || depth?.thumbnailUrl) {
+      ef.thumbnailUrl = mf?.thumbnail_url || depth?.thumbnailUrl || ef.thumbnailUrl;
+    }
+    if (mf?.last_touched_at || depth?.lastModified) {
+      ef.lastModified = mf?.last_touched_at || depth?.lastModified || ef.lastModified;
+    }
+    if ((!ef.ownerName || ef.ownerName === 'External Owner') && mf?.creator?.handle) {
+      ef.ownerName = mf.creator.handle;
+    }
+    if (!ef.ownerImg && mf?.creator?.img_url) {
+      ef.ownerImg = mf.creator.img_url;
+    }
+
+    if (!prevSet.has(acc.id)) {
+      store.notifications = Array.isArray(store.notifications) ? store.notifications : [];
+      const notifId = `notif_ext_${ef.key}_${acc.id}`;
+      if (!store.notifications.some((n) => n.id === notifId)) {
+        store.notifications.unshift({
+          id: notifId,
+          type: 'external_access',
+          title: 'External Access Granted',
+          message: `Account gained access to "${ef.name || ef.key}"`,
+          actorName: acc.handle || 'Account',
+          actorImg: acc.imgUrl || '',
+          fileName: ef.name || ef.key,
+          accountHandle: acc.handle || '',
+          accountEmail: acc.email || '',
+          fileKey: ef.key,
+          accountId: acc.id,
+          createdAt: new Date().toISOString(),
+          read: false,
+        });
+        store.notifications = store.notifications.slice(0, 50);
+      }
+    }
+  }
+
+  ef.accessibleByAccountIds = Array.from(nextIds);
+}
+
+// Add an External File received from someone else
+app.post('/api/external-files', async (req, res) => {
+  const { url, ownerName, ownerEmail, fileName } = req.body || {};
+  const parsed = parseFigmaInput(url);
+  if (!parsed || parsed.type !== 'file') {
+    return res.status(400).json({ error: 'Please paste a valid Figma file URL.' });
+  }
+
+  const key = parsed.key;
+  const store = loadStore();
+  store.externalFiles = store.externalFiles || [];
+
+  const existing = store.externalFiles.find((ef) => ef.key === key);
+  const entry = existing || {
+    key,
+    name: String(fileName || '').trim(),
+    url: String(url || '').trim(),
+    thumbnailUrl: '',
+    lastModified: new Date().toISOString(),
+    ownerName: String(ownerName || '').trim() || 'External Owner',
+    ownerEmail: String(ownerEmail || '').trim(),
+    ownerImg: '',
+    accessibleByAccountIds: [],
+    addedAt: new Date().toISOString(),
+  };
+
+  if (fileName) entry.name = String(fileName).trim();
+  if (ownerName) entry.ownerName = String(ownerName).trim();
+  if (ownerEmail) entry.ownerEmail = String(ownerEmail).trim();
+  if (url) entry.url = String(url).trim();
+
+  // 1. Probe connected accounts, enrich metadata & notify if an account has access
+  await syncExternalFileAccess(entry, store);
+
+  // 2. Fallback: public Figma page <title> if still unnamed
+  if (!entry.name && /^https?:\/\//i.test(String(url || ''))) {
+    try {
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), 4500);
+      const pageRes = await fetch(String(url).trim(), {
+        signal: controller.signal,
+        headers: { 'User-Agent': 'Mozilla/5.0' },
+      });
+      clearTimeout(timer);
+      if (pageRes.ok) {
+        const html = await pageRes.text();
+        const titleMatch = html.match(/<title>([^<]+)<\/title>/i);
+        if (titleMatch) {
+          const clean = titleMatch[1].replace(/\s*[–—-]\s*Figma\s*$/i, '').trim();
+          if (clean && !/^figma$/i.test(clean) && !/log in|sign in/i.test(clean)) {
+            entry.name = clean;
+          }
+        }
+      }
+    } catch {
+      // Ignore network/timeout error
+    }
+  }
+
+  // 3. Fallback: URL slug (e.g. /design/key/My-File-Name)
+  if (!entry.name) {
+    entry.name = extractTitleFromFigmaUrl(url);
+  }
+  if (!entry.name) entry.name = `External File (${key.slice(0, 6)})`;
+
+  if (!existing) store.externalFiles.push(entry);
+
+  saveStore(store);
+  res.json({ ok: true, externalFile: entry });
+});
+
+// Remove an External File
+app.delete('/api/external-files/:key', (req, res) => {
+  const { key } = req.params;
+  const store = loadStore();
+  store.externalFiles = (store.externalFiles || []).filter((ef) => ef.key !== key);
+  saveStore(store);
+  res.json({ ok: true });
 });
 
 // Open file directly in Figma macOS desktop app
@@ -1359,6 +1601,29 @@ app.post('/api/open-in-figma', (req, res) => {
     res.json({ ok: true, launched: deepLink });
   });
 });
+
+// Background polling every 2 minutes for new comments & external file access
+let bgSyncRunning = false;
+setInterval(async () => {
+  if (bgSyncRunning) return;
+  bgSyncRunning = true;
+  try {
+    const store = loadStore();
+    if (store.accounts.length === 0) return;
+    if ((store.externalFiles || []).length > 0) {
+      for (const ef of store.externalFiles) {
+        await syncExternalFileAccess(ef, store);
+      }
+    }
+    if ((store.files || []).length > 0 || (store.externalFiles || []).length > 0) {
+      await refreshCommentsCache(store);
+    }
+  } catch {
+    // Ignore background poll errors
+  } finally {
+    bgSyncRunning = false;
+  }
+}, 120_000);
 
 app.listen(PORT, '127.0.0.1', () => {
   console.log(`Figregator running at http://localhost:${PORT}`);
